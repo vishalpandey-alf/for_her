@@ -1659,14 +1659,13 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         bucket["z"].append(z_q)
         bucket["bgr"].append(bgr_q)
 
-    # 4. Composite Depth-of-Field Layers (bg sigma=3.2, fg sigma=2.4)
+    # 4. Composite Layers (all flowers sharp, no DoF blur)
     if layers["bg"]["pts"] or layers["bg"]["pollen"]:
         rasterize_layer(
             canvas,
             layers["bg"]["pts"], layers["bg"]["z"], layers["bg"]["bgr"],
             layers["bg"]["pollen"]
         )
-        canvas = cv2.GaussianBlur(canvas, (0, 0), sigmaX=3.2)
 
     rasterize_layer(
         canvas,
@@ -1674,17 +1673,12 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         layers["mid"]["pollen"]
     )
 
-    if layers["fg"]["pts"]:
-        fg_canvas = canvas.copy()
+    if layers["fg"]["pts"] or layers["fg"]["pollen"]:
         rasterize_layer(
-            fg_canvas,
+            canvas,
             layers["fg"]["pts"], layers["fg"]["z"], layers["fg"]["bgr"],
             layers["fg"]["pollen"]
         )
-        fg_blur = cv2.GaussianBlur(fg_canvas, (0, 0), sigmaX=2.4)
-        mask_diff = np.any(fg_canvas != canvas, axis=-1)
-        mask_float = cv2.GaussianBlur(mask_diff.astype(np.float32), (0, 0), sigmaX=2.0)[..., None]
-        canvas = np.clip(canvas * (1.0 - mask_float) + fg_blur * mask_float, 0, 255).astype(np.uint8)
 
     # 4b. Soft studio shadow cast by the bouquet onto the backdrop (warm taupe, double-lobed)
     diff_m = np.abs(canvas.astype(np.int16) - bg_only.astype(np.int16)).max(axis=2)
