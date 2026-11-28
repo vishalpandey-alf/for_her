@@ -412,7 +412,7 @@
     const BLOOM_START_SEC = 3.2;
     const BLOOM_END_SEC = 15.0;
     const BLOOM_FULL_THRESHOLD = 0.78;
-    const DURATION = 18.0;
+    const DURATION = 30.0;
 
     // ------------------------------------------------------------------------
     // 1. MULTI-ASPECT RESPONSIVE VIDEO SOURCE
@@ -424,7 +424,7 @@
         currentAspect = neededAspect;
         const prevTime = video.currentTime || 0;
         const wasPaused = video.paused;
-        video.src = (neededAspect === 'landscape') ? '/video/landscape?v=2.4.0' : '/video/portrait?v=2.4.0';
+        video.src = (neededAspect === 'landscape') ? '/video/landscape?v=2.4.1' : '/video/portrait?v=2.4.1';
         video.currentTime = prevTime;
         if (!wasPaused && !handTrackingActive && bloomMode !== 'BLOOMED_ALIVE') {
           video.play().catch(() => {});
@@ -1492,7 +1492,7 @@
         speedBtn.textContent = '2.0x';
       } else if (e.key === 'ArrowRight') {
         setBloomAliveMode(false);
-        video.currentTime = Math.min(DURATION, video.currentTime + 0.5);
+        video.currentTime = Math.min(video.duration || DURATION, video.currentTime + 0.5);
       } else if (e.key === 'ArrowLeft') {
         setBloomAliveMode(false);
         video.currentTime = Math.max(0, video.currentTime - 0.5);

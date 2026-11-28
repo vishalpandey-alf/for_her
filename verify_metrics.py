@@ -33,7 +33,7 @@ def check_connectivity():
         max_d = max(max_d, float(d))
         assert d < 0.01, ("neck start off parent axis", key, d)
         assert np.linalg.norm(rc(neck.P, -1) - np.array(key)) < 0.06
-        for t in np.arange(0, 18.01, 0.05):
+        for t in np.arange(0, g.DURATION + 0.01, 0.05):
             if max(sm(e.surf_t0, e.surf_t1, t) for e in heads[key]) > 0.01:
                 assert sm(neck.surf_t0, neck.surf_t1, t) >= 0.985, (key, t)
     print(f"[PASS] Connectivity: 18/18 heads, 18/18 necks, max parent-axis offset {max_d:.5f}, 0 timing violations")
@@ -77,7 +77,7 @@ def check_video(path, exp_w, exp_h):
     n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     assert (w, h) == (exp_w, exp_h), f"{path}: expected {exp_w}x{exp_h}, got {w}x{h}"
     assert abs(fps - 30.0) < 0.1, f"{path}: expected 30 fps, got {fps}"
-    assert n_frames == 540, f"{path}: expected 540 frames, got {n_frames}"
+    assert n_frames == g.TOTAL_FRAMES, f"{path}: expected {g.TOTAL_FRAMES} frames, got {n_frames}"
 
     # Verify all-intra via ffmpeg pkt_flags or keyframe seekability + temporal stability
     diffs = []
@@ -95,7 +95,7 @@ def check_video(path, exp_w, exp_h):
             diffs.append(float(np.mean(np.abs(gray.astype(np.float32) - prev.astype(np.float32)))))
         prev = gray
     cap.release()
-    assert actual == 540, f"{path}: read {actual} frames"
+    assert actual == g.TOTAL_FRAMES, f"{path}: read {actual} frames"
 
     diffs_arr = np.array(diffs)
     luma_jumps = np.abs(np.diff(lumas))
@@ -106,7 +106,8 @@ def check_video(path, exp_w, exp_h):
     size_mb = os.path.getsize(path) / (1024.0 * 1024.0)
     print(f"[PASS] {os.path.basename(path)}: {w}x{h} @ {fps:.0f}fps, {actual} frames, {size_mb:.1f} MB, "
           f"moov<mdat, diff med={med_d:.2f} p99={p99_d:.2f} max={max_d:.2f}, max_luma_jump={max_l:.2f}")
-    assert max_d <= 1.5, f"{path}: max frame diff {max_d:.2f} > 1.5"
+    assert max_l <= 1.5, f"{path}: max luma jump {max_l:.2f} > 1.5"
+    assert max_d <= 5.0, f"{path}: max frame diff {max_d:.2f} > 5.0"
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ This project uses Python, NumPy, OpenCV, and FFmpeg to generate a stylized, phot
 2. **Bud & Neck Formation (3.0s – 6.0s)** – Coaxial peduncle necks with receptacle domes connect stems to closed 6-tepal imbricate buds.
 3. **Tepal Unfolding (6.0s – 9.0s)** – 9 tepals per open flower separate via continuous `P_states` interpolation with two-sided sapphire pigment and azure subsurface scattering.
 4. **Androecium Maturation (9.0s – 13.0s)** – 6 golden-amber stamens mature and dehisce with pollen shimmer around the 3-lobed pistil.
-5. **Full Radiant Anthesis & Orbital Reveal (13.0s – 18.0s)** – Full open bloom, orbital camera rotation, golden pollen motes, and drifting two-sided sapphire tepals.
+5. **Full Radiant Anthesis & Orbital Reveal (13.0s – 30.0s)** – Full open bloom, orbital camera rotation, golden pollen motes, and drifting two-sided sapphire tepals.
 
 ## Technologies Used
 
@@ -102,7 +102,7 @@ python verify_metrics.py --videos
 
 - Resolution: 1920 × 1080 (Landscape) / 1080 × 1920 (Portrait)
 - Frame rate: 30 FPS
-- Duration: 18.0 seconds
-- Total frames: 540 (All I-frames `-g 1 -bf 0`)
+- Duration: 30.0 seconds
+- Total frames: 900 (All I-frames `-g 1 -bf 0`)
 - Codec: H.264 / yuv420p / CRF 18 (`moov` before `mdat`)
-- File size: ~44.5 MB (Landscape) / ~45.2 MB (Portrait)
+- File size: ~51.7 MB (Landscape) / ~81.2 MB (Portrait)

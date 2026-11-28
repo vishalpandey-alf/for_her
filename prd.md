@@ -33,8 +33,8 @@ graph TD
         A[generate_tulip_animation.py] -->|Math & Spline Geometry| B[3D Botanical Mesh Generator]
         B -->|Phong + Azure SSS Shading| C[OpenCV Software Renderer]
         C -->|Raw RGB Frames| D[FFmpeg x264 Intra-Frame Encoder]
-        D -->|540 I-frames -g 1 -bf 0| E1[tulip_landscape.mp4 1920x1080]
-        D -->|540 I-frames -g 1 -bf 0| E2[tulip_portrait.mp4 1080x1920]
+        D -->|900 I-frames -g 1 -bf 0| E1[tulip_landscape.mp4 1920x1080]
+        D -->|900 I-frames -g 1 -bf 0| E2[tulip_portrait.mp4 1080x1920]
         F[server.py Flask] -->|Range Header Video Streaming| E1
         F -->|Range Header Video Streaming| E2
         F -->|Dynamic Viewport Template| G[templates/index.html]
@@ -83,15 +83,15 @@ graph TD
     - Soft cast bouquet shadow on backdrop, 58 ambient dust motes, 12 delicate bokeh discs, golden pollen shimmer (`POLLEN_PER_FLOWER = 16`), 28 drifting two-sided sapphire tepals, and subtle highlight bloom (`> 226.0` subject highlights).
   - **Light Studio Backdrop:**
     - Configurable `--backdrop`: `ivory` (default: `(250, 244, 232)` center, `(221, 207, 187)` edge, `(206, 190, 168)` floor), `pearl`, or `champagne`, with light triangular dither (`+/- 0.5` LSB).
-  - **Stage Mapping (0.0s - 18.0s):**
+  - **Stage Mapping (0.0s - 30.0s):**
     - `Stage 1 (0.0s - 3.0s)`: Stem elongation and basal leaf unfurling.
     - `Stage 2 (3.0s - 6.0s)`: Coaxial peduncle neck & imbricate 6-tepal bud formation.
     - `Stage 3 (6.0s - 9.0s)`: 9-tepal goblet unfolding via `P_states` with two-sided pigment & azure SSS.
     - `Stage 4 (9.0s - 13.0s)`: Golden stamens & 3-lobed pistil visible; anthers dehisce with pollen shimmer.
-    - `Stage 5 (13.0s - 18.0s)`: Full anthesis, orbital camera rotation, drifting two-sided sapphire tepals.
+    - `Stage 5 (13.0s - 30.0s)`: Full anthesis, orbital camera rotation, drifting two-sided sapphire tepals.
   - **FFmpeg Encoding:**
     - Arguments: `-c:v libx264 -preset medium -pix_fmt yuv420p -crf 18 -g 1 -bf 0 -movflags +faststart`.
-    - 540 all-intra frames (I-frames) for zero-latency seeking in both orientations.
+    - 900 all-intra frames (I-frames) for zero-latency seeking in both orientations.
 
 ### 3.2 Streaming Web Server (`server.py`)
 
@@ -129,8 +129,8 @@ d:\flower2_python-main\
 ├── verify_metrics.py              # Automated connectivity, encode contract, and stability checks
 ├── templates\
 │   └── index.html                 # Single-page WebGL, MediaPipe, GSAP interactive UI
-├── tulip_landscape.mp4            # 1920x1080 All-Intra H.264 video (540 I-frames, 44.5 MB)
-├── tulip_portrait.mp4             # 1080x1920 All-Intra H.264 video (540 I-frames, 45.2 MB)
+├── tulip_landscape.mp4            # 1920x1080 All-Intra H.264 video (900 I-frames, 51.7 MB)
+├── tulip_portrait.mp4             # 1080x1920 All-Intra H.264 video (900 I-frames, 81.2 MB)
 ├── requirements.txt               # Python package dependencies
 ├── README.md                      # End-user documentation and setup instructions
 └── prd.md                         # Project Requirements Document (this document)

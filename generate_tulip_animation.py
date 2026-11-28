@@ -30,8 +30,8 @@ import cv2
 WIDTH = 1920
 HEIGHT = 1080
 FPS = 30
-DURATION = 18.0
-TOTAL_FRAMES = int(FPS * DURATION)  # 540 frames
+DURATION = 30.0
+TOTAL_FRAMES = int(FPS * DURATION)  # 900 frames
 SHIFT = 3
 SUBPIX = 1 << SHIFT
 SHOW_HUD = False
@@ -1784,7 +1784,7 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
 
 
 def draw_botanical_hud(canvas, t):
-    hud_alpha = smootherstep(0.3, 1.2, t) * (1.0 - 0.40 * smootherstep(15.0, 16.8, t))
+    hud_alpha = smootherstep(0.3, 1.2, t) * (1.0 - 0.40 * smootherstep(DURATION - 3.0, DURATION - 1.2, t))
     if hud_alpha <= 0.02:
         return
 
