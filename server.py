@@ -35,6 +35,7 @@ MODE_CONFIG = {
         "duration": 30.0,
         "loopStart": 3.0,
         "loopEnd": 19.0,
+        "audio": os.path.join("audio", "All I dream of....mpeg"),
         "intro": {
             "landscape": ("tulip_landscape.mp4",),
             "portrait": ("tulip_portrait.mp4",),
@@ -48,6 +49,7 @@ MODE_CONFIG = {
         "duration": 18.0,
         "loopStart": 3.0,
         "loopEnd": 19.0,
+        "audio": os.path.join("audio", "Perfect.mpeg"),
         "intro": {
             "landscape": ("rose_landscape.mp4", "rose_landscape_preview.mp4"),
             "portrait": ("rose_portrait.mp4",),
@@ -250,6 +252,7 @@ def get_manifest(mode):
             "fps": 30,
             "endlessBloom": is_endless_bloom(),
             "version": entry["version"],
+            "audio": f"{base_url}{entry['audio']}" if entry.get("audio") else None,
             "intro": {
                 "landscape": f"{base_url}{entry['intro']['landscape']}",
                 "portrait": f"{base_url}{entry['intro']['portrait']}",
@@ -287,6 +290,7 @@ def get_manifest(mode):
         "fps": 30,
         "endlessBloom": is_endless_bloom(),
         "version": combined.hexdigest()[:12],
+        "audio": f"{base_url}/audio/{mode}" if os.path.isfile(os.path.join(BASE_DIR, cfg["audio"])) else None,
         "intro": {
             "landscape": f"{base_url}/video/{mode}/landscape?v={intro_hashes['landscape']}",
             "portrait": f"{base_url}/video/{mode}/portrait?v={intro_hashes['portrait']}",
@@ -294,6 +298,23 @@ def get_manifest(mode):
         },
         "tail": tail_obj,
     })
+
+
+@app.route("/audio/<mode>")
+def get_mode_audio(mode):
+    if mode not in ALLOWED_MODES:
+        abort(404)
+    rel = MODE_CONFIG[mode].get("audio")
+    if not rel or not os.path.isfile(os.path.join(BASE_DIR, rel)):
+        abort(404)
+    return send_from_directory(BASE_DIR, rel, mimetype="audio/mpeg", conditional=True)
+
+
+@app.route("/media/<path:filename>")
+def get_static_media(filename):
+    media_dir = os.path.join(BASE_DIR, "site", "media")
+    mime = "audio/mpeg" if filename.endswith(".mp3") else "video/mp4"
+    return send_from_directory(media_dir, filename, mimetype=mime, conditional=True)
 
 
 @app.route("/video/<mode>/<aspect>")

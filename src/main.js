@@ -16,7 +16,7 @@ const MEDIA_BASE_URL = (APP_CFG.mediaBaseUrl || '').replace(/\/+$/, '');
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const RAW_MODE = URL_PARAMS.get('mode');
 let savedMode = null;
-try { savedMode = localStorage.getItem('flower_mode'); } catch (_) {}
+try { savedMode = localStorage.getItem('flower_mode'); } catch (_) { }
 let ACTIVE_MODE = isValidMode(RAW_MODE) ? RAW_MODE : (isValidMode(savedMode) ? savedMode : DEFAULT_MODE);
 if (!ENABLE_ROSE && ACTIVE_MODE === 'rose') ACTIVE_MODE = 'tulip';
 const DEBUG_TRACE = URL_PARAMS.get('debug') === '1';
@@ -64,6 +64,8 @@ const restartBtn = document.getElementById('restartBtn');
 const speedBtn = document.getElementById('speedBtn');
 const handCamBtn = document.getElementById('handCamBtn');
 const modeBtn = document.getElementById('modeBtn');
+const soundBtn = document.getElementById('soundBtn');
+const bgAudio = document.getElementById('bgAudio');
 const toast = new Toast(document.getElementById('errorToast'));
 const progressBar = document.getElementById('progressBar');
 const progressTrack = document.getElementById('progressTrack');
@@ -133,9 +135,75 @@ class PlaybackController {
     this.lastProgress = 0;
     this.allowProgressDrop = false;
     this.wakeLock = null;
+    this.audioMutedByUser = false;
+    this.audioSrc = '';
 
     this._bindMediaEvents(this.videoA);
     this._bindMediaEvents(this.videoB);
+    this._bindAudioUnlock();
+  }
+
+  _bindAudioUnlock() {
+    if (!bgAudio) return;
+    bgAudio.loop = true;
+    bgAudio.volume = 0.85;
+    const unlock = (e) => {
+      if (soundBtn && e && e.target && (e.target === soundBtn || soundBtn.contains(e.target))) {
+        return;
+      }
+      if (!this.audioMutedByUser && this.audioSrc && bgAudio.paused && !document.hidden) {
+        this._tryPlayAudio();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+  }
+
+  _updateSoundBtn() {
+    if (!soundBtn || !bgAudio) return;
+    const playing = !this.audioMutedByUser && !bgAudio.paused;
+    soundBtn.textContent = this.audioMutedByUser ? 'Muted' : (playing ? 'Sound On' : 'Sound');
+    soundBtn.classList.toggle('active', playing);
+    soundBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+  }
+
+  _tryPlayAudio() {
+    if (!bgAudio || !this.audioSrc || this.audioMutedByUser || document.hidden) {
+      this._updateSoundBtn();
+      return;
+    }
+    bgAudio.loop = true;
+    const p = bgAudio.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => this._updateSoundBtn()).catch(() => this._updateSoundBtn());
+    } else {
+      this._updateSoundBtn();
+    }
+  }
+
+  _setAudioSource(url) {
+    if (!bgAudio || !url) return;
+    if (this.audioSrc !== url) {
+      this.audioSrc = url;
+      bgAudio.src = url;
+      bgAudio.loop = true;
+      bgAudio.currentTime = 0;
+      bgAudio.load();
+    }
+    this._tryPlayAudio();
+  }
+
+  toggleSound() {
+    if (!bgAudio) return;
+    if (this.audioMutedByUser || bgAudio.paused) {
+      this.audioMutedByUser = false;
+      this._tryPlayAudio();
+    } else {
+      this.audioMutedByUser = true;
+      bgAudio.pause();
+      this._updateSoundBtn();
+    }
   }
 
   _setTime(el, sec) {
@@ -158,6 +226,7 @@ class PlaybackController {
     el.addEventListener('seeked', () => {
       if (el === this.videoA) {
         if (videoTex) videoTex.needsUpdate = true;
+        needsRender = true;
         if (this.pendingSeek !== null && !this.videoA.seeking) {
           const next = this.pendingSeek;
           this.pendingSeek = null;
@@ -217,12 +286,12 @@ class PlaybackController {
       modeBtn.setAttribute('aria-label', cfg.ariaSwitchLabel);
       modeBtn.style.display = this.roseAvailable ? 'flex' : 'none';
     }
-    try { localStorage.setItem('flower_mode', mode); } catch (_) {}
+    try { localStorage.setItem('flower_mode', mode); } catch (_) { }
   }
 
   _zoomFor(mode, aspect) {
     const cfg = getModeConfig(mode);
-    return (aspect === 'landscape') ? (cfg.zoomLandscape || 1.0) : 1.0;
+    return (aspect === 'landscape') ? (cfg.zoomLandscape || 1.0) : (cfg.zoomPortrait || 1.0);
   }
 
   _applyManifest(mode, m) {
@@ -239,15 +308,22 @@ class PlaybackController {
     if (bgUniforms) {
       bgUniforms.uZoomA.value = this._zoomFor(mode, this.aspect || this._neededAspect());
     }
+    if (m.audio) {
+      this._setAudioSource(m.audio);
+    }
   }
 
   async init() {
-    try {
-      const modesInfo = await fetchModes();
-      const roseInfo = modesInfo.modes.find((m) => m.id === 'rose');
+    const [modesRes, manifestRes] = await Promise.allSettled([
+      fetchModes(),
+      fetchManifest(ACTIVE_MODE),
+    ]);
+
+    if (modesRes.status === 'fulfilled') {
+      const roseInfo = modesRes.value.modes.find((m) => m.id === 'rose');
       this.roseAvailable = Boolean(roseInfo && roseInfo.available);
-    } catch (err) {
-      console.warn('Modes check failed:', err);
+    } else {
+      console.warn('Modes check failed:', modesRes.reason);
     }
 
     if (!this.roseAvailable && ACTIVE_MODE === 'rose') {
@@ -255,12 +331,16 @@ class PlaybackController {
     }
     this._applyModeUI(ACTIVE_MODE);
 
-    try {
-      const m = await fetchManifest(ACTIVE_MODE);
-      this._applyManifest(ACTIVE_MODE, m);
-    } catch (err) {
-      console.warn('Manifest fetch failed, using defaults:', err);
-      this.useStopgap = true;
+    if (manifestRes.status === 'fulfilled' && ACTIVE_MODE === manifestRes.value.id) {
+      this._applyManifest(ACTIVE_MODE, manifestRes.value);
+    } else {
+      try {
+        const m = await fetchManifest(ACTIVE_MODE);
+        this._applyManifest(ACTIVE_MODE, m);
+      } catch (err) {
+        console.warn('Manifest fetch failed, using defaults:', err);
+        this.useStopgap = true;
+      }
     }
 
     if (!ENDLESS_BLOOM) {
@@ -406,7 +486,7 @@ class PlaybackController {
       }
 
       if (!handTrackingActive) {
-        await incomingEl.play().catch(() => {});
+        await incomingEl.play().catch(() => { });
       }
 
       await new Promise((resolve) => {
@@ -416,6 +496,7 @@ class PlaybackController {
           if (reqId !== this.switchRequestId) { resolve(); return; }
           const frac = Math.min(1.0, (now - t0) / durMs);
           if (bgUniforms) bgUniforms.uMix.value = frac;
+          needsRender = true;
           if (frac < 1.0) {
             this.switchRaf = requestAnimationFrame(step);
           } else {
@@ -518,16 +599,63 @@ class PlaybackController {
   setAspect(neededAspect) {
     if (this.aspect === neededAspect) return;
     this.aspect = neededAspect;
-    const prevTime = this.videoA.currentTime || 0;
+    this._prefetchKeyInFlight = null;
+
+    if (this.state === 'LOOP' && !this.useStopgap && this.tailConfig) {
+      const prevTailTime = this.videoB.currentTime || this.tailConfig.loopStart || 0;
+      this.videoA.pause();
+      this.videoA.src = this._introUrl(neededAspect);
+      this.videoA.playbackRate = this.speed;
+
+      this.bPreloaded = true;
+      this.activeSlot = 'B';
+      this.videoB.src = this._tailUrl(neededAspect);
+      this.videoB.playbackRate = this.speed;
+      this.videoB.addEventListener('loadedmetadata', () => {
+        this._setTime(this.videoB, prevTailTime);
+        if (this.state === 'LOOP' && !handTrackingActive) {
+          this.videoB.play().catch(() => { });
+        }
+      }, { once: true });
+      this.videoB.addEventListener('loadeddata', () => {
+        if (this._rvfcBound) this._rvfcBound.delete(this.videoB);
+        this._attachRvfc(this.videoB);
+        if (videoTexB) videoTexB.needsUpdate = true;
+      }, { once: true });
+      this.videoB.load();
+      if (bgUniforms) {
+        const z = this._zoomFor(ACTIVE_MODE, neededAspect);
+        bgUniforms.uZoomA.value = z;
+        bgUniforms.uZoomB.value = z;
+        bgUniforms.uMix.value = 1.0;
+      }
+      return;
+    }
+
+    const prevTime = this.getIntroProgressTime();
     this.videoA.src = this._introUrl(neededAspect);
     this.videoA.playbackRate = this.speed;
-    this._setTime(this.videoA, prevTime);
+    this.videoA.addEventListener('loadedmetadata', () => {
+      this._setTime(this.videoA, prevTime);
+      if (!handTrackingActive && this.state !== 'PAUSED' && this.state !== 'SCRUBBING' && this.state !== 'SWITCHING') {
+        this.videoA.play().catch(() => { });
+      }
+    }, { once: true });
+    this.videoA.addEventListener('loadeddata', () => {
+      if (this._rvfcBound) this._rvfcBound.delete(this.videoA);
+      this._attachRvfc(this.videoA);
+      if (videoTex) videoTex.needsUpdate = true;
+    }, { once: true });
+    this.videoA.load();
     this.bPreloaded = false;
     this.videoB.pause();
     this.videoB.removeAttribute('src');
+    this.videoB.load();
     this.activeSlot = 'A';
     if (bgUniforms) {
-      bgUniforms.uZoomA.value = this._zoomFor(ACTIVE_MODE, neededAspect);
+      const z = this._zoomFor(ACTIVE_MODE, neededAspect);
+      bgUniforms.uZoomA.value = z;
+      bgUniforms.uZoomB.value = z;
       bgUniforms.uMix.value = 0.0;
     }
     if (!handTrackingActive && this.state !== 'PAUSED' && this.state !== 'SCRUBBING' && this.state !== 'SWITCHING') {
@@ -575,6 +703,10 @@ class PlaybackController {
     this._setTime(this.videoA, 0);
     this.videoA.playbackRate = this.speed;
     this.videoA.play().catch(() => { });
+    if (bgAudio && this.audioSrc) {
+      bgAudio.currentTime = 0;
+      this._tryPlayAudio();
+    }
     this._requestWakeLock();
   }
 
@@ -643,12 +775,14 @@ class PlaybackController {
         this.state = 'PAUSED';
         this.videoA.pause();
         this.videoB.pause();
+        if (bgAudio) bgAudio.pause();
       }
     } else if (this.state === 'PAUSED') {
       this.state = this.prePauseState || 'INTRO';
       if (this.state !== 'SCRUBBING' && !handTrackingActive) {
         this._activeVideo().play().catch(() => { });
       }
+      this._tryPlayAudio();
       this._requestWakeLock();
     }
   }
@@ -679,7 +813,7 @@ class PlaybackController {
           bgUniforms.uMix.value = 1.0;
         }
       };
-      this.videoB.play().then(activateTail).catch(() => {});
+      this.videoB.play().then(activateTail).catch(() => { });
       if (this.videoB.readyState >= 2) {
         activateTail();
       } else {
@@ -711,10 +845,19 @@ class PlaybackController {
 
   _tickFrame(mediaTime) {
     if (!ENDLESS_BLOOM) {
+      if (videoTex) videoTex.needsUpdate = true;
       const dur = this.videoA.duration || this.introDuration;
       this._renderProgress(Math.max(0, Math.min(1, (this.videoA.currentTime || 0) / dur)));
       return;
     }
+
+    if (this.activeSlot === 'B' && videoTexB) videoTexB.needsUpdate = true;
+    else if (videoTex) videoTex.needsUpdate = true;
+    if (bgUniforms && bgUniforms.uMix.value > 0.001 && bgUniforms.uMix.value < 0.999) {
+      if (videoTex) videoTex.needsUpdate = true;
+      if (videoTexB) videoTexB.needsUpdate = true;
+    }
+    needsRender = true;
 
     if (this.state === 'INTRO') {
       if (this.videoA.seeking) return;
@@ -858,6 +1001,14 @@ if (modeBtn) {
   modeBtn.addEventListener('focus', () => controller._prefetchOtherMode(true));
 }
 
+if (soundBtn) {
+  soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    controller.toggleSound();
+    triggerControlsActive();
+  });
+}
+
 function applyResponsiveVideoSource() {
   controller.setAspect((window.innerWidth >= window.innerHeight) ? 'landscape' : 'portrait');
 }
@@ -951,6 +1102,7 @@ let renderer = null;
 let videoTex = null;
 let videoTexB = null;
 let webglActive = false;
+let needsRender = true;
 const videoTexMap = new WeakMap();
 
 function getVideoTexture(el) {
@@ -972,7 +1124,7 @@ function initPremiumWebGL() {
   try {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     renderer = new THREE.WebGLRenderer({
       canvas: webglCanvas,
@@ -1045,7 +1197,7 @@ function initPremiumWebGL() {
           } else {
             scale.x = viewAspect / texAspect;
           }
-          return ((uv - 0.5) * scale) / max(zoom, 1.0) + 0.5;
+          return ((uv - 0.5) * scale) / max(zoom, 0.5) + 0.5;
         }
 
         float hash21(vec2 p) {
@@ -1088,13 +1240,24 @@ function initPremiumWebGL() {
           return pow(max(c, vec3(0.0)), vec3(2.2));
         }
 
+        vec3 sampleVideoWithMargin(sampler2D tex, vec2 uv) {
+          vec2 cuv = clamp(uv, 0.003, 0.997);
+          // Avoid stretching the ribbon at the bottom center edge when zoomed out
+          if (uv.y < 0.003 && cuv.x > 0.30 && cuv.x < 0.70) {
+            vec3 bL = toLinear(texture2D(tex, vec2(0.22, 0.008)).rgb);
+            vec3 bR = toLinear(texture2D(tex, vec2(0.78, 0.008)).rgb);
+            return mix(bL, bR, (cuv.x - 0.30) / 0.40);
+          }
+          return toLinear(texture2D(tex, cuv).rgb);
+        }
+
         void main() {
           vec2 baseUv = getCoverUv(vUv, uViewSize, uVideoSize, uZoomA);
-          vec3 colA = toLinear(texture2D(uVideo, baseUv).rgb);
+          vec3 colA = sampleVideoWithMargin(uVideo, baseUv);
           vec3 col = colA;
           if (uMix > 0.001) {
             vec2 baseUvB = getCoverUv(vUv, uViewSize, uVideoSizeB, uZoomB);
-            vec3 colB = toLinear(texture2D(uVideoB, baseUvB).rgb);
+            vec3 colB = sampleVideoWithMargin(uVideoB, baseUvB);
             col = mix(colA, colB, uMix);
           }
           gl_FragColor = vec4(col, 1.0);
@@ -1126,13 +1289,7 @@ function initPremiumWebGL() {
     fxPass.clearDepth = true;
     composer.addPass(fxPass);
 
-    bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(w, h),
-      0.25, // gentle strength for light ivory studio backdrop
-      0.45, // radius
-      1.05  // threshold > 1.0 so SDR ivory backdrop never blooms/washes out
-    );
-    composer.addPass(bloomPass);
+    // Bloom threshold 1.05 is inert on SDR [0,1] frames; skip UnrealBloomPass (saves 5+ fullscreen passes/frame)
     composer.addPass(new OutputPass());
 
     webglActive = true;
@@ -1149,7 +1306,7 @@ function handleResize() {
   if (!webglActive || !renderer || !composer) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
   perspCam.aspect = w / h;
   perspCam.updateProjectionMatrix();
@@ -1157,8 +1314,9 @@ function handleResize() {
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   composer.setSize(w, h);
-  bloomPass.resolution.set(w, h);
+  if (bloomPass) bloomPass.resolution.set(w, h);
   bgUniforms.uViewSize.value.set(w, h);
+  needsRender = true;
 }
 
 window.addEventListener('resize', handleResize);
@@ -1401,26 +1559,46 @@ viewport.addEventListener('wheel', (e) => {
 let mpHands = null;
 let mpCamera = null;
 
-const fBloom = new OneEuroFilter(1.15, 0.095, 1.0);
-const fHandX = new OneEuroFilter(1.4, 0.06, 1.0);
-const fHandY = new OneEuroFilter(1.4, 0.06, 1.0);
-const fHandRoll = new OneEuroFilter(1.2, 0.05, 1.0);
+const fBloom = new OneEuroFilter(2.6, 0.25, 1.0);
+const fHandX = new OneEuroFilter(2.2, 0.12, 1.0);
+const fHandY = new OneEuroFilter(2.2, 0.12, 1.0);
+const fHandRoll = new OneEuroFilter(1.8, 0.08, 1.0);
 
-function loadScript(url) {
+function loadScript(url, timeoutMs = 12000) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${url}"]`)) return resolve();
     const s = document.createElement('script');
     s.src = url;
     s.crossOrigin = 'anonymous';
-    s.onload = resolve;
-    s.onerror = reject;
+    const timer = setTimeout(() => {
+      s.remove();
+      reject(new Error(`Script timeout: ${url}`));
+    }, timeoutMs);
+    s.onload = () => { clearTimeout(timer); resolve(); };
+    s.onerror = () => { clearTimeout(timer); s.remove(); reject(new Error(`Script failed: ${url}`)); };
     document.head.appendChild(s);
   });
 }
 
+async function loadScriptWithFallback(localUrl, cdnUrl) {
+  try {
+    await loadScript(localUrl, 12000);
+  } catch (_) {
+    await loadScript(cdnUrl, 15000);
+  }
+}
+
+function isSlowNetworkOrMobile() {
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g' || conn.effectiveType === '3g')) {
+    return true;
+  }
+  return window.innerWidth < 768;
+}
+
 async function startHandTracking() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    alert('Camera access requires HTTPS or localhost. Touchscreen pinch & drag gestures are active!');
+    toast.show('Camera access requires HTTPS or localhost. Touch pinch & drag are active!');
     return;
   }
 
@@ -1428,18 +1606,24 @@ async function startHandTracking() {
   handCamBtn.disabled = true;
 
   try {
-    await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
-    await loadScript('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js');
+    await loadScriptWithFallback(
+      '/static/vendor/mediapipe/hands/hands.js',
+      'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js'
+    );
+    await loadScriptWithFallback(
+      '/static/vendor/mediapipe/camera_utils/camera_utils.js',
+      'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js'
+    );
 
     if (!mpHands) {
       mpHands = new window.Hands({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        locateFile: (file) => `/static/vendor/mediapipe/hands/${file}`
       });
       mpHands.setOptions({
         maxNumHands: 1,
-        modelComplexity: 1,
-        minDetectionConfidence: 0.65,
-        minTrackingConfidence: 0.65
+        modelComplexity: 0,
+        minDetectionConfidence: 0.58,
+        minTrackingConfidence: 0.58
       });
       mpHands.onResults(onHandResults);
     }
@@ -1463,8 +1647,6 @@ async function startHandTracking() {
     await mpCamera.start();
 
     handTrackingActive = true;
-    handEverDetected = false;
-    bloomSettleTimer = 0;
     fBloom.reset();
     fHandX.reset();
     fHandY.reset();
@@ -1489,7 +1671,7 @@ async function startHandTracking() {
     console.error(err);
     handCamBtn.textContent = 'Hand Cam';
     handCamBtn.disabled = false;
-    alert('Could not access camera (' + err.message + '). Use touch pinch or drag to control bloom.');
+    toast.show('Camera unavailable (' + err.message + '). Use touch or drag.', () => startHandTracking());
   }
 }
 
@@ -1620,12 +1802,14 @@ function masterTick(nowMs) {
   // Smooth spring updates
   if (handTrackingActive && bloomMode === 'GESTURE_SCRUB') {
     const prevVal = bloomSpring.val;
-    stepSpring(bloomSpring, targetBloomNorm, dt, 105, 18.5);
+    stepSpring(bloomSpring, targetBloomNorm, dt, 240, 28);
     const velocity = Math.abs(bloomSpring.val - prevVal) / dt;
     fxState.spiralBurst = Math.min(1.0, Math.max(fxState.spiralBurst * Math.exp(-dt * 3.5), velocity * 0.85));
 
     const targetSec = BLOOM_START_SEC + bloomSpring.val * (BLOOM_END_SEC - BLOOM_START_SEC);
-    scheduleSeek(targetSec, { resume: false });
+    if (Math.abs(controller.getIntroProgressTime() - targetSec) >= 0.015) {
+      scheduleSeek(targetSec, { resume: false });
+    }
     showBloomHud(bloomSpring.val * 100, 'HAND BLOOM');
   } else {
     // Free playback or touch/mouse scrub syncs bloom curve dynamically
@@ -1640,27 +1824,28 @@ function masterTick(nowMs) {
   stepSpring(handYSpring, targetHandY, dt, 85, 16);
   stepSpring(handRollSpring, targetHandRoll, dt, 85, 16);
 
-  // Update WebGL scene & UnrealBloomPass
-  if (webglActive && composer && (video.readyState >= 2 || tailVideo.readyState >= 2)) {
+  // Update WebGL scene only when a new video frame, scrub, resize, or cross-fade requires it
+  const activeEl = controller._activeVideo();
+  if (webglActive && composer && (video.readyState >= 2 || tailVideo.readyState >= 2 || (activeEl && activeEl.readyState >= 2))) {
     if (!document.body.classList.contains('webgl-ready')) {
       frameCount++;
       if (frameCount >= 2) document.body.classList.add('webgl-ready');
+      needsRender = true;
     }
 
-    const activeBloom = Math.max(0, Math.min(1, bloomSpring.val));
-    spinPhase += dt * (0.45 + activeBloom * 0.65 + fxState.spiralBurst * 2.1);
+    if (needsRender) {
+      const activeBloom = Math.max(0, Math.min(1, bloomSpring.val));
+      spinPhase += dt * (0.45 + activeBloom * 0.65 + fxState.spiralBurst * 2.1);
 
-    // Backdrop shader uniforms
-    bgUniforms.uTime.value = tSec;
-    bgUniforms.uBloomNorm.value = activeBloom;
-    bgUniforms.uGestureEnergy.value = fxState.spiralBurst;
-    bgUniforms.uHandOffset.value.set(handXSpring.val, handYSpring.val);
+      // Backdrop shader uniforms
+      bgUniforms.uTime.value = tSec;
+      bgUniforms.uBloomNorm.value = activeBloom;
+      bgUniforms.uGestureEnergy.value = fxState.spiralBurst;
+      bgUniforms.uHandOffset.value.set(handXSpring.val, handYSpring.val);
 
-    bloomPass.strength = 0.25;
-    bloomPass.radius = 0.45;
-    bloomPass.threshold = 1.05;
-
-    composer.render();
+      composer.render();
+      needsRender = false;
+    }
   }
 }
 

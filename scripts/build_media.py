@@ -12,6 +12,7 @@ INDEX_PATH = os.path.join(BASE_DIR, "build", "media_index.json")
 
 ASSETS = {
     "tulip": {
+        "audio": "audio/All I dream of....mpeg",
         "intro": {
             "landscape": "tulip_landscape.mp4",
             "portrait": "tulip_portrait.mp4",
@@ -22,6 +23,7 @@ ASSETS = {
         },
     },
     "rose": {
+        "audio": "audio/Perfect.mpeg",
         "intro": {
             "landscape": "rose_landscape_preview.mp4",
             "portrait": "rose_portrait.mp4",
@@ -61,8 +63,8 @@ def transcode_delivery(ffmpeg_bin, src_path, dst_path, kind):
         "-c:v", "libx264", "-preset", "medium",
         "-profile:v", "high", "-level", "4.2",
         "-pix_fmt", "yuv420p",
-        "-crf", "22",
-        "-g", "10" if kind == "intro" else "30",
+        "-crf", "23" if kind == "intro" else "22",
+        "-g", "2" if kind == "intro" else "30",
         "-bf", "0",
     ]
     if kind == "tail":
@@ -74,6 +76,33 @@ def transcode_delivery(ffmpeg_bin, src_path, dst_path, kind):
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
         raise RuntimeError(f"FFmpeg failed for {src_path}: {r.stderr.decode('utf-8', errors='replace')}")
+    os.replace(tmp_path, dst_path)
+
+
+def transcode_audio(ffmpeg_bin, src_path, dst_path):
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+    tmp_path = dst_path + ".part.mp3"
+    # Probe duration for smooth 0.3s fade-in / 0.4s fade-out loop seam
+    probe = subprocess.run([ffmpeg_bin, "-i", src_path], stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+    info = probe.stderr.decode("utf-8", errors="replace")
+    dur = 30.0
+    for line in info.splitlines():
+        if "Duration:" in line:
+            parts = line.split("Duration:")[1].split(",")[0].strip().split(":")
+            if len(parts) == 3:
+                dur = float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
+            break
+    fade_out_start = max(0.5, dur - 0.4)
+    cmd = [
+        ffmpeg_bin, "-y", "-loglevel", "error", "-i", src_path,
+        "-vn", "-af", f"afade=t=in:st=0:d=0.25,afade=t=out:st={fade_out_start:.2f}:d=0.4",
+        "-c:a", "libmp3lame", "-b:a", "160k", tmp_path,
+    ]
+    r = subprocess.run(cmd, stderr=subprocess.PIPE)
+    if r.returncode != 0:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise RuntimeError(f"FFmpeg audio failed for {src_path}: {r.stderr.decode('utf-8', errors='replace')}")
     os.replace(tmp_path, dst_path)
 
 
@@ -100,8 +129,26 @@ def main():
         os.makedirs(mode_site_dir, exist_ok=True)
         # Clear old hashed files for this mode
         for fn in os.listdir(mode_site_dir):
-            if fn.endswith(".mp4"):
+            if fn.endswith(".mp4") or fn.endswith(".mp3"):
                 os.remove(os.path.join(mode_site_dir, fn))
+
+        audio_rel = kinds.get("audio")
+        if audio_rel:
+            audio_src = os.path.join(BASE_DIR, audio_rel)
+            if os.path.isfile(audio_src):
+                audio_build = os.path.join(BUILD_DIR, mode, "audio.mp3")
+                if not os.path.isfile(audio_build) or os.path.getmtime(audio_src) > os.path.getmtime(audio_build):
+                    print(f"Transcoding {mode}/audio.mp3...", flush=True)
+                    transcode_audio(ffmpeg_bin, audio_src, audio_build)
+                ah = file_hash12(audio_build)
+                hashes.append(ah)
+                audio_hashed = f"audio.{ah}.mp3"
+                dst_audio = os.path.join(mode_site_dir, audio_hashed)
+                shutil.copy2(audio_build, dst_audio)
+                asz = os.path.getsize(dst_audio)
+                total_bytes += asz
+                index[mode]["audio"] = f"/media/{mode}/{audio_hashed}"
+                print(f"  {mode}/{audio_hashed}: {asz / 1024:.1f} KB", flush=True)
 
         for kind in ("intro", "tail"):
             for aspect, src_name in kinds[kind].items():

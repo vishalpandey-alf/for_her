@@ -409,9 +409,11 @@
 
   <!-- Responsive Video Source + WebGL HDR Viewport -->
   <div class="video-viewport" id="viewport">
-    <video id="tulipVideo" autoplay muted playsinline preload="auto"{% if media_base_url %} crossorigin="anonymous"{% endif %}></video>
-    <video id="tailVideo" muted playsinline preload="auto"{% if media_base_url %} crossorigin="anonymous"{% endif %}
+    <video id="tulipVideo" autoplay muted playsinline preload="auto" {% if media_base_url %} crossorigin="anonymous" {%
+      endif %}></video>
+    <video id="tailVideo" muted playsinline preload="auto" {% if media_base_url %} crossorigin="anonymous" {% endif %}
       style="position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.001;pointer-events:none;"></video>
+    <audio id="bgAudio" loop preload="auto"{% if media_base_url %} crossorigin="anonymous"{% endif %}></audio>
     <canvas id="tulipWebgl"></canvas>
   </div>
 
@@ -438,7 +440,9 @@
     <button class="ctrl-btn" id="restartBtn" title="Restart Animation">Restart</button>
     <button class="ctrl-btn" id="speedBtn" title="Playback Speed">1.0x</button>
     <button class="ctrl-btn" id="handCamBtn" title="Control Bloom with Camera Hand Gestures">Hand Cam</button>
-    <button class="ctrl-btn" id="modeBtn" title="Switch Flower Mode" aria-label="Switch to rose animation" style="display:none;">Rose</button>
+    <button class="ctrl-btn" id="modeBtn" title="Switch Flower Mode" aria-label="Switch to rose animation"
+      style="display:none;">Rose</button>
+    <button class="ctrl-btn" id="soundBtn" title="Toggle Audio" aria-label="Toggle audio" aria-pressed="false">Sound</button>
   </div>
 
   <!-- Error Toast -->

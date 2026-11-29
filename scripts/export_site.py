@@ -31,7 +31,7 @@ def main():
     # Preserve site/media across freeze
     freezer.freeze()
 
-    # Copy Vite bundle static/dist -> site/static/dist
+    # Copy Vite bundle static/dist -> site/static/dist and static/vendor -> site/static/vendor
     src_dist = os.path.join(BASE_DIR, "static", "dist")
     dst_dist = os.path.join(SITE_DIR, "static", "dist")
     if not os.path.isdir(src_dist):
@@ -39,6 +39,13 @@ def main():
     if os.path.isdir(dst_dist):
         shutil.rmtree(dst_dist)
     shutil.copytree(src_dist, dst_dist)
+
+    src_vendor = os.path.join(BASE_DIR, "static", "vendor")
+    dst_vendor = os.path.join(SITE_DIR, "static", "vendor")
+    if os.path.isdir(src_vendor):
+        if os.path.isdir(dst_vendor):
+            shutil.rmtree(dst_vendor)
+        shutil.copytree(src_vendor, dst_vendor)
 
     # Copy Netlify _headers and _redirects
     for fn in ("_headers", "_redirects"):
