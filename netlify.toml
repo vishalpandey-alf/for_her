@@ -1,0 +1,10 @@
+[build]
+  command = "pip install -r requirements.txt && npm ci && npm run build && python scripts/export_site.py"
+  publish = "site"
+
+[build.environment]
+  PYTHON_VERSION = "3.12"
+  NODE_VERSION = "20"
+  ENDLESS_BLOOM = "true"
+  ENABLE_ROSE = "true"
+  DEFAULT_MODE = "tulip"

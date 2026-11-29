@@ -1,0 +1,3 @@
+/api/modes              /data/modes.json            200
+/api/manifest/tulip     /data/manifest/tulip.json   200
+/api/manifest/rose      /data/manifest/rose.json    200

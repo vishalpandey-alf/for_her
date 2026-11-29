@@ -19,3 +19,13 @@ Screen Recording *.mp4
 test.mp4
 scratch/
 
+# Build, Vite, Netlify static export & media
+build/
+site/
+node_modules/
+static/dist/
+*_frames_*/
+*.mp4
+.env
+
+

@@ -165,7 +165,7 @@ class BotanicalElement:
         self.pollen_tip = pollen_tip
         self.head_nod_phase = head_nod_phase
 
-    def evaluate_mesh(self, t, wind_vec=None):
+    def evaluate_mesh(self, t, wind_vec=None, clock=None):
         if self.P_states is not None:
             b_prog = smootherstep(self.bloom_t0, self.bloom_t1, t)
             K = self.P_states.shape[0]
@@ -197,7 +197,14 @@ class BotanicalElement:
         # Organic head wind nod (2-3 degrees sine with per-flower phase from 9s)
         if self.kind in ("petal", "stamen", "bud") and self.anchor is not None and t > 9.0:
             nod_amp = 0.045 * smootherstep(9.0, 13.0, t)
-            nod_ang = nod_amp * math.sin((t - 9.0) * 1.85 + self.head_nod_phase)
+            if clock is not None:
+                w_c = clock["w"]
+                old_ang = nod_amp * math.sin((t - 9.0) * 1.85 + self.head_nod_phase)
+                n_nod = max(1, int(round(1.85 * clock["T_L"] / (2.0 * math.pi))))
+                new_ang = nod_amp * math.sin(n_nod * clock["phase"] + self.head_nod_phase)
+                nod_ang = (1.0 - w_c) * old_ang + w_c * new_ang
+            else:
+                nod_ang = nod_amp * math.sin((t - 9.0) * 1.85 + self.head_nod_phase)
             P_rel = P - self.anchor
             c_nod, s_nod = math.cos(nod_ang), math.sin(nod_ang)
             # Nod in Z-Y
@@ -491,7 +498,9 @@ def generate_tulip_tepal(center, basis, azimuth, scale, layer, max_openness,
     spec = dict(TEPAL_LAYERS[layer])
     spec["az"] = azimuth
     spec["S"] = scale
-    lo, hi = spec["flare"]
+    flare_range = spec["flare"]
+    assert isinstance(flare_range, tuple)
+    lo, hi = flare_range
     L_var = rng.uniform(0.96, 1.04)
     spec["L"] = spec["L"] * L_var
     rnd = dict(
@@ -1406,15 +1415,43 @@ def rasterize_layer(canvas, quad_pts_list, quad_z_list, quad_bgr_list, pollen_li
         pol_ptr += 1
 
 
+def _snap_cycles(omega, T_L):
+    return max(1, int(round(abs(omega) * T_L / (2.0 * math.pi))))
+
+
+def make_tail_clock(k, bridge_sec=3.0, loop_sec=16.0, petal_strategy="s2"):
+    dt_tail = (k + 1) / FPS
+    t = DURATION + dt_tail
+    phase = 2.0 * math.pi * dt_tail / loop_sec
+    w = float(smootherstep(0.0, bridge_sec, dt_tail)) if bridge_sec > 0.0 else 1.0
+    return {
+        "T_I": DURATION,
+        "T_B": float(bridge_sec),
+        "T_L": float(loop_sec),
+        "dt_tail": dt_tail,
+        "phase": phase,
+        "w": w,
+        "petal_strategy": petal_strategy,
+    }
+
+
 def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
+    t = (frame_idx / max(1, total_frames - 1)) * DURATION
+    p_all = frame_idx / max(1, total_frames - 1)
+    return render_state(t, p_all, clock=None)
+
+
+def render_tail_frame(k, bridge_sec=3.0, loop_sec=16.0, petal_strategy="s2"):
+    clock = make_tail_clock(k, bridge_sec=bridge_sec, loop_sec=loop_sec, petal_strategy=petal_strategy)
+    return render_state(clock["T_I"] + clock["dt_tail"], 1.0, clock=clock)
+
+
+def render_state(t, p_all, clock=None):
     global SCENE_ELEMENTS
     global PFLOWERS
     if SCENE_ELEMENTS is None:
         SCENE_ELEMENTS = build_tulip_scene()
         PFLOWERS = build_pollen_registry(SCENE_ELEMENTS)
-
-    t = (frame_idx / max(1, total_frames - 1)) * DURATION
-    p_all = frame_idx / max(1, total_frames - 1)
 
     bg_fade = 0.35 + 0.65 * smootherstep(0.0, 1.5, t)
     canvas = (STUDIO_BG.astype(np.float32) * (0.90 + 0.10 * smootherstep(0.0, 1.5, t))).astype(np.uint8)
@@ -1431,20 +1468,38 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         + 0.10 * smootherstep(0.12, 0.65, p_all)
         - 0.04 * smootherstep(0.72, 1.0, p_all)
     )
-    cam_rot = rot_x(elevation) @ rot_y(azimuth)
 
     y_target = -0.42 * (1.0 - smootherstep(0.0, 0.35, p_all)) - 0.04 * smootherstep(0.18, 0.65, p_all)
     x_target = -0.10 * (1.0 - smootherstep(0.0, 0.28, p_all)) + 0.02 * smootherstep(0.28, 0.80, p_all)
     cam_target = np.array([x_target, y_target, 0.06], dtype=np.float32)
     cam_dist = 4.80 - 0.10 * smootherstep(0.20, 0.88, p_all)
+    if clock is not None:
+        w_c = clock["w"]
+        ph = clock["phase"]
+        azimuth += w_c * 0.10 * math.sin(ph)
+        elevation += w_c * 0.015 * math.sin(ph + math.pi * 0.5)
+        cam_dist += w_c * 0.04 * math.sin(2.0 * ph)
+    cam_rot = rot_x(elevation) @ rot_y(azimuth)
     fov_scale = 1580.0 * (HEIGHT / 1920.0)
 
     wind_amp = 0.022 * smootherstep(6.5, 14.0, t)
-    wind_vec = np.array([
+    old_wind = np.array([
         wind_amp * math.sin(t * 1.45),
         wind_amp * 0.45 * math.cos(t * 1.15),
         wind_amp * 0.60 * math.sin(t * 1.25 + 0.8)
     ], dtype=np.float32)
+    if clock is not None:
+        w_c = clock["w"]
+        T_L = clock["T_L"]
+        ph = clock["phase"]
+        new_wind = np.array([
+            wind_amp * math.sin(_snap_cycles(1.45, T_L) * ph),
+            wind_amp * 0.45 * math.cos(_snap_cycles(1.15, T_L) * ph),
+            wind_amp * 0.60 * math.sin(_snap_cycles(1.25, T_L) * ph + 0.8)
+        ], dtype=np.float32)
+        wind_vec = (1.0 - w_c) * old_wind + w_c * new_wind
+    else:
+        wind_vec = old_wind
 
     # 2. Evaluate & Bucket Active Elements
     layers = {
@@ -1456,6 +1511,8 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
     wave_particles = []
 
     global_wire_alpha = 1.0 - smootherstep(13.0, 14.5, t)
+    if clock is not None:
+        assert global_wire_alpha == 0.0, f"Wireframe active in tail: {global_wire_alpha}"
 
     for el in SCENE_ELEMENTS:
         if t < el.wire_t0:
@@ -1464,7 +1521,7 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         w_prog = smootherstep(el.wire_t0, el.wire_t1, t)
         s_prog = smootherstep(el.surf_t0, el.surf_t1, t)
 
-        P_full, C_full, b_prog = el.evaluate_mesh(t, wind_vec=wind_vec)
+        P_full, C_full, b_prog = el.evaluate_mesh(t, wind_vec=wind_vec, clock=clock)
 
         if s_prog > 0.002:
             P_s, normals_s, c_quad_s, u_quad = slice_mesh_along_u(P_full, C_full, s_prog)
@@ -1585,62 +1642,66 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         # Warm illuminated centre
         ctr3 = anchor + axis * (unit * 0.85)
         csx, csy, czd, _ = project_points(ctr3[None, :], cam_rot, cam_target, cam_dist, fov_scale)
-        breathe = 0.80 + 0.20 * math.sin(t * 1.7 + float(anchor[0]) * 9.0)
+        if clock is not None:
+            w_c = clock["w"]
+            ph_c = clock["phase"]
+            n_b = _snap_cycles(1.7, clock["T_L"])
+            br_old = math.sin(t * 1.7 + float(anchor[0]) * 9.0)
+            br_new = math.sin(n_b * ph_c + float(anchor[0]) * 9.0)
+            breathe = 0.80 + 0.20 * ((1.0 - w_c) * br_old + w_c * br_new)
+        else:
+            breathe = 0.80 + 0.20 * math.sin(t * 1.7 + float(anchor[0]) * 9.0)
         pollen_glow.append((float(csx[0]), float(csy[0]), 0.95 * unit * fov_scale / max(float(czd[0]), 0.5), 0.14 * intro * breathe))
 
-        for j in range(POLLEN_PER_FLOWER):
-            el = els[j % len(els)]
-            ph = (j * 0.6180339 + 0.13 * (j % 3)) % 1.0
-            period = 3.4 + 1.8 * (((j * 7) % 5) / 4.0)
-            life = ((t - t_on) / period + ph) % 1.0
-            pos_c, pos_o = el.pollen_tip[0], el.pollen_tip[1]
-            b_prog = float(smootherstep(el.bloom_t0, el.bloom_t1, t))
-            a_pos = pos_c * (1.0 - b_prog) + pos_o * b_prog
-            dist_a = float(np.linalg.norm(a_pos - anchor))
-            a_pos = a_pos + (dist_a ** 1.35) * 0.22 * wind_vec
-            ang = 2.0 * math.pi * (life * 1.3 + ph * 3.0)
-            pos = (a_pos
-                   + axis * (1.15 * unit * life)
-                   + pp1 * (0.35 * unit * math.sin(ang) * (0.35 + life))
-                   + pp2 * (0.35 * unit * math.cos(ang * 0.8) * (0.35 + life)))
-            twinkle = 0.55 + 0.45 * math.sin(t * 5.2 + ph * 23.0)
-            alpha = (math.sin(math.pi * life) ** 1.3) * twinkle * intro
-            if alpha < 0.14:
-                continue
-            psx, psy, pzd, _ = project_points(pos[None, :], cam_rot, cam_target, cam_dist, fov_scale)
-            ix, iy = int(round(float(psx[0]))), int(round(float(psy[0])))
-            r_px = 1 if (alpha < 0.65 or j % 5) else 2
-            core = (int(70 + 120 * alpha), int(195 + 43 * alpha), int(238 + 14 * alpha))   # BGR champagne-gold
-            rim = (int(60 + 40 * alpha), int(150 + 55 * alpha), int(205 + 35 * alpha))
-            bucket["pollen"].append((float(pzd[0]) - 0.02, ix, iy, r_px, core, rim))
-            pollen_glow.append((float(psx[0]), float(psy[0]), 3.5 + 2.5 * alpha, 0.55 * alpha))
+        def _emit_motes(fade_w, use_periodic):
+            for j in range(POLLEN_PER_FLOWER):
+                if fade_w <= 1e-4:
+                    break
+                el = els[j % len(els)]
+                ph = (j * 0.6180339 + 0.13 * (j % 3)) % 1.0
+                period = 3.4 + 1.8 * (((j * 7) % 5) / 4.0)
+                if use_periodic:
+                    T_L = clock["T_L"]
+                    n_p = max(1, int(round(T_L / period)))
+                    period_s = T_L / n_p
+                    life = (clock["dt_tail"] / period_s + ph) % 1.0
+                    n_tw = _snap_cycles(5.2, T_L)
+                    twinkle = 0.55 + 0.45 * math.sin(n_tw * clock["phase"] + ph * 23.0)
+                else:
+                    life = ((t - t_on) / period + ph) % 1.0
+                    twinkle = 0.55 + 0.45 * math.sin(t * 5.2 + ph * 23.0)
+                pos_c, pos_o = el.pollen_tip[0], el.pollen_tip[1]
+                b_prog = float(smootherstep(el.bloom_t0, el.bloom_t1, t))
+                a_pos = pos_c * (1.0 - b_prog) + pos_o * b_prog
+                dist_a = float(np.linalg.norm(a_pos - anchor))
+                a_pos = a_pos + (dist_a ** 1.35) * 0.22 * wind_vec
+                ang = 2.0 * math.pi * (life * 1.3 + ph * 3.0)
+                pos = (a_pos
+                       + axis * (1.15 * unit * life)
+                       + pp1 * (0.35 * unit * math.sin(ang) * (0.35 + life))
+                       + pp2 * (0.35 * unit * math.cos(ang * 0.8) * (0.35 + life)))
+                alpha = (math.sin(math.pi * life) ** 1.3) * twinkle * intro * fade_w
+                if alpha < 0.14:
+                    continue
+                psx, psy, pzd, _ = project_points(pos[None, :], cam_rot, cam_target, cam_dist, fov_scale)
+                ix, iy = int(round(float(psx[0]))), int(round(float(psy[0])))
+                r_px = 1 if (alpha < 0.65 or j % 5) else 2
+                core = (int(70 + 120 * alpha), int(195 + 43 * alpha), int(238 + 14 * alpha))   # BGR champagne-gold
+                rim = (int(60 + 40 * alpha), int(150 + 55 * alpha), int(205 + 35 * alpha))
+                bucket["pollen"].append((float(pzd[0]) - 0.02, ix, iy, r_px, core, rim))
+                pollen_glow.append((float(psx[0]), float(psy[0]), 3.5 + 2.5 * alpha, 0.55 * alpha))
+
+        if clock is not None:
+            _emit_motes(1.0 - clock["w"], False)
+            _emit_motes(clock["w"], True)
+        else:
+            _emit_motes(1.0, False)
 
     # 3. Drifting Sapphire Tepals (Stage 5)
-    for d in DRIFT_SPECS:
-        dt = t - d["t_spawn"]
-        if dt <= 0.0:
-            continue
-        fade_in = smootherstep(0.0, 0.8, dt)
-        sc = d["scale"] * fade_in
+    def _emit_drift_tepal(d, sc, pos_c, rx, ry, rz):
         if sc < 0.05:
-            continue
-
-        pos_c = (
-            d["start_pos"]
-            + d["vel"] * dt
-            + np.array([
-                0.11 * math.sin(dt * 1.9 + d["rot_phases"][0]),
-                0.04 * math.cos(dt * 2.4 + d["rot_phases"][1]),
-                0.08 * math.sin(dt * 1.6 + d["rot_phases"][2])
-            ], dtype=np.float32)
-        )
-        pos_c[1] = ((pos_c[1] + 1.85) % 3.7) - 1.85
-
-        rx = dt * d["rot_rates"][0] + d["rot_phases"][0]
-        ry = dt * d["rot_rates"][1] + d["rot_phases"][1]
-        rz = dt * d["rot_rates"][2] + d["rot_phases"][2]
+            return
         R_pet = rot_z(rz) @ rot_y(ry) @ rot_x(rx)
-
         P_d = pos_c + (DRIFT_P_BASE * sc) @ R_pet.T
         _, normals_d, c_quad_d, _ = slice_mesh_along_u(P_d, DRIFT_C_BASE, 1.0)
         normals_cam_d = normals_d @ cam_rot.T
@@ -1658,6 +1719,73 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         bucket["pts"].append(pts_int)
         bucket["z"].append(z_q)
         bucket["bgr"].append(bgr_q)
+
+    for d_idx, d in enumerate(DRIFT_SPECS):
+        dt = t - d["t_spawn"]
+        if dt <= 0.0:
+            continue
+        fade_in = smootherstep(0.0, 0.8, dt)
+
+        def _old_tepal(w_scale):
+            sc = d["scale"] * fade_in * w_scale
+            pos_c = (
+                d["start_pos"]
+                + d["vel"] * dt
+                + np.array([
+                    0.11 * math.sin(dt * 1.9 + d["rot_phases"][0]),
+                    0.04 * math.cos(dt * 2.4 + d["rot_phases"][1]),
+                    0.08 * math.sin(dt * 1.6 + d["rot_phases"][2])
+                ], dtype=np.float32)
+            )
+            pos_c[1] = ((pos_c[1] + 1.85) % 3.7) - 1.85
+            rx = dt * d["rot_rates"][0] + d["rot_phases"][0]
+            ry = dt * d["rot_rates"][1] + d["rot_phases"][1]
+            rz = dt * d["rot_rates"][2] + d["rot_phases"][2]
+            _emit_drift_tepal(d, sc, pos_c, rx, ry, rz)
+
+        if clock is None:
+            _old_tepal(1.0)
+        else:
+            w_c = clock["w"]
+            if w_c < 1.0 - 1e-5:
+                _old_tepal(1.0 - w_c)
+            if w_c > 1e-5:
+                T_L = clock["T_L"]
+                ph_c = clock["phase"]
+                dt_tail = clock["dt_tail"]
+                strat = clock.get("petal_strategy", "s2")
+                n_x = _snap_cycles(1.9, T_L)
+                n_y_osc = _snap_cycles(2.4, T_L)
+                n_z = _snap_cycles(1.6, T_L)
+                n_rx = _snap_cycles(d["rot_rates"][0], T_L)
+                n_ry = _snap_cycles(d["rot_rates"][1], T_L)
+                n_rz = _snap_cycles(d["rot_rates"][2], T_L)
+                rx = n_rx * ph_c + d["rot_phases"][0]
+                ry = n_ry * ph_c + d["rot_phases"][1]
+                rz = n_rz * ph_c + d["rot_phases"][2]
+
+                if strat == "s2":
+                    vy = float(d["vel"][1])
+                    n_wrap = max(1, int(round(abs(vy) * T_L / 3.7)))
+                    H_i = abs(vy) * T_L / n_wrap
+                    y_rel = (float(d["start_pos"][1]) + vy * dt_tail + 1.85) % H_i
+                    y_pos = (y_rel / H_i) * 3.7 - 1.85
+                    edge_fade = float(smootherstep(0.0, 0.14 * H_i, y_rel) * smootherstep(0.0, 0.14 * H_i, H_i - y_rel))
+                    sc_new = d["scale"] * w_c * edge_fade
+                else:
+                    n_wrap = 1 if (d_idx % 3 != 0) else 2
+                    vy_new = -n_wrap * 3.7 / T_L
+                    y_rel = (float(d["start_pos"][1]) + vy_new * dt_tail + 1.85) % 3.7
+                    y_pos = y_rel - 1.85
+                    edge_fade = float(smootherstep(0.0, 0.35, y_rel) * smootherstep(0.0, 0.35, 3.7 - y_rel))
+                    sc_new = d["scale"] * w_c * edge_fade
+
+                pos_c = np.array([
+                    float(d["start_pos"][0]) + 0.14 * math.sin(n_x * ph_c + d["rot_phases"][0]),
+                    y_pos + 0.04 * math.cos(n_y_osc * ph_c + d["rot_phases"][1]),
+                    float(d["start_pos"][2]) + 0.11 * math.sin(n_z * ph_c + d["rot_phases"][2]),
+                ], dtype=np.float32)
+                _emit_drift_tepal(d, sc_new, pos_c, rx, ry, rz)
 
     # 4. Composite Layers (all flowers sharp, no DoF blur)
     if layers["bg"]["pts"] or layers["bg"]["pollen"]:
@@ -1685,8 +1813,8 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
     subj = (diff_m > 5).astype(np.float32)
     subj_f = cv2.GaussianBlur(subj, (0, 0), 0.8)
     hs = HEIGHT / 1080.0
-    far = cv2.warpAffine(subj, np.float32([[1, 0, 24 * hs], [0, 1, 34 * hs]]), (WIDTH, HEIGHT))
-    near = cv2.warpAffine(subj, np.float32([[1, 0, 9 * hs], [0, 1, 13 * hs]]), (WIDTH, HEIGHT))
+    far = cv2.warpAffine(subj, np.array([[1, 0, 24 * hs], [0, 1, 34 * hs]], dtype=np.float32), (WIDTH, HEIGHT))
+    near = cv2.warpAffine(subj, np.array([[1, 0, 9 * hs], [0, 1, 13 * hs]], dtype=np.float32), (WIDTH, HEIGHT))
     shade = 0.24 * cv2.GaussianBlur(far, (0, 0), 28 * hs) + 0.14 * cv2.GaussianBlur(near, (0, 0), 7 * hs)
     shade = np.clip(shade, 0.0, 0.45)[..., None] * (1.0 - subj_f[..., None])
     canvas = np.clip(canvas.astype(np.float32) * (1.0 - shade * np.array([0.95, 0.80, 0.62], dtype=np.float32)), 0, 255).astype(np.uint8)
@@ -1707,28 +1835,55 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
         canvas = np.clip(canvas.astype(np.float32) * (1.0 - wa) + (hue * 0.72 * 255.0) * wa, 0, 255).astype(np.uint8)
 
     # 6. Atmospheric dust, growth sparkles and faint bokeh (alpha-composited so they read on a light studio)
+    if clock is not None:
+        assert len(wave_particles) == 0, f"Growth sparkles active in tail: {len(wave_particles)}"
     H_, W_ = canvas.shape[:2]
     dust_a = np.zeros((H_, W_), dtype=np.float32)
     rng_p = np.random.RandomState(108)
     n_ambient = 58
-    amb_pos = rng_p.uniform([-1.1, -1.7, -0.9], [1.1, 1.8, 0.8], size=(n_ambient, 3)).astype(np.float32)
+    amb_base = rng_p.uniform([-1.1, -1.7, -0.9], [1.1, 1.8, 0.8], size=(n_ambient, 3)).astype(np.float32)
     amb_phase = rng_p.uniform(0.0, 2.0 * math.pi, size=n_ambient)
-    amb_pos[:, 1] += 0.14 * t + 0.07 * np.sin(t * 1.3 + amb_phase)
-    amb_pos[:, 1] = ((amb_pos[:, 1] + 1.7) % 3.5) - 1.7
-    amb_pos[:, 0] += 0.09 * np.cos(t * 1.0 + amb_phase)
 
-    asx, asy, azd, _ = project_points(amb_pos, cam_rot, cam_target, cam_dist, fov_scale)
-    for i in range(n_ambient):
-        px, py = int(round(asx[i])), int(round(asy[i]))
-        if 0 <= px < WIDTH and 0 <= py < HEIGHT:
-            twinkle = max(0.0, (0.35 + 0.65 * math.sin(t * 2.4 + amb_phase[i]))) * bg_fade
-            rad = int(round((1.5 + 2.8 * (i % 3)) * (4.2 / max(2.2, azd[i]))))
-            cv2.circle(dust_a, (px, py), max(1, rad), float(min(1.0, twinkle)), -1, lineType=cv2.LINE_AA)
+    def _draw_dust_layer(layer_w, use_periodic):
+        if layer_w <= 1e-5:
+            return
+        ap = amb_base.copy()
+        if use_periodic:
+            T_L = clock["T_L"]
+            ph_c = clock["phase"]
+            v_y = 3.5 / T_L
+            n_dy = _snap_cycles(1.3, T_L)
+            n_dx = _snap_cycles(1.0, T_L)
+            n_tw = _snap_cycles(2.4, T_L)
+            ap[:, 1] += v_y * clock["dt_tail"] + 0.07 * np.sin(n_dy * ph_c + amb_phase)
+            ap[:, 1] = ((ap[:, 1] + 1.7) % 3.5) - 1.7
+            ap[:, 0] += 0.09 * np.cos(n_dx * ph_c + amb_phase)
+        else:
+            ap[:, 1] += 0.14 * t + 0.07 * np.sin(t * 1.3 + amb_phase)
+            ap[:, 1] = ((ap[:, 1] + 1.7) % 3.5) - 1.7
+            ap[:, 0] += 0.09 * np.cos(t * 1.0 + amb_phase)
+
+        asx, asy, azd, _ = project_points(ap, cam_rot, cam_target, cam_dist, fov_scale)
+        for i in range(n_ambient):
+            px, py = int(round(asx[i])), int(round(asy[i]))
+            if 0 <= px < WIDTH and 0 <= py < HEIGHT:
+                if use_periodic:
+                    twinkle = max(0.0, (0.35 + 0.65 * math.sin(n_tw * ph_c + amb_phase[i]))) * bg_fade
+                else:
+                    twinkle = max(0.0, (0.35 + 0.65 * math.sin(t * 2.4 + amb_phase[i]))) * bg_fade
+                rad = int(round((1.5 + 2.8 * (i % 3)) * (4.2 / max(2.2, azd[i]))))
+                cv2.circle(dust_a, (px, py), max(1, rad), (float(min(1.0, twinkle) * layer_w),), -1, lineType=cv2.LINE_AA)
+
+    if clock is None:
+        _draw_dust_layer(1.0, False)
+    else:
+        _draw_dust_layer(1.0 - clock["w"], False)
+        _draw_dust_layer(clock["w"], True)
 
     for px, py, bgr, rad in wave_particles[:240]:
         ix, iy = int(round(px)), int(round(py))
         if 0 <= ix < WIDTH and 0 <= iy < HEIGHT:
-            cv2.circle(dust_a, (ix, iy), max(1, int(round(rad))), 0.95, -1, lineType=cv2.LINE_AA)
+            cv2.circle(dust_a, (ix, iy), max(1, int(round(rad))), (0.95,), -1, lineType=cv2.LINE_AA)
 
     dust_soft = 0.85 * cv2.GaussianBlur(dust_a, (0, 0), 1.4) + 0.55 * cv2.GaussianBlur(dust_a, (0, 0), 3.5)
     dust_alpha = np.clip(dust_soft * 0.70, 0.0, 0.80)[..., None]
@@ -1738,19 +1893,41 @@ def render_frame(frame_idx, total_frames=TOTAL_FRAMES):
     # Delicate out-of-focus bokeh discs (a few, very faint) for depth separation
     rng_b = np.random.RandomState(211)
     n_bokeh = 12
-    bk_pos = rng_b.uniform([-1.4, -1.9, -1.2], [1.4, 1.9, 0.9], size=(n_bokeh, 3)).astype(np.float32)
+    bk_base = rng_b.uniform([-1.4, -1.9, -1.2], [1.4, 1.9, 0.9], size=(n_bokeh, 3)).astype(np.float32)
     bk_phase = rng_b.uniform(0.0, 2.0 * math.pi, size=n_bokeh)
-    bk_pos[:, 1] += 0.08 * t + 0.05 * np.sin(t * 0.9 + bk_phase)
-    bk_pos[:, 1] = ((bk_pos[:, 1] + 1.9) % 3.8) - 1.9
-    bsx, bsy, bzd, _ = project_points(bk_pos, cam_rot, cam_target, cam_dist, fov_scale)
     bk_gold = np.zeros((H_, W_), dtype=np.float32)
     bk_white = np.zeros((H_, W_), dtype=np.float32)
-    for i in range(n_bokeh):
-        bx, by = int(round(bsx[i])), int(round(bsy[i]))
-        if 0 <= bx < WIDTH and 0 <= by < HEIGHT:
-            twinkle = (0.50 + 0.50 * math.sin(t * 1.6 + bk_phase[i])) * bg_fade
-            r_orb = int(round((10.0 + (i % 4) * 4.0) * (HEIGHT / 1080.0)))
-            cv2.circle(bk_gold if i % 4 == 0 else bk_white, (bx, by), r_orb, float(0.30 * twinkle), -1, lineType=cv2.LINE_AA)
+
+    def _draw_bokeh_layer(layer_w, use_periodic):
+        if layer_w <= 1e-5:
+            return
+        bp = bk_base.copy()
+        if use_periodic:
+            T_L = clock["T_L"]
+            ph_c = clock["phase"]
+            v_bk = 3.8 / T_L
+            n_by = _snap_cycles(0.9, T_L)
+            n_btw = _snap_cycles(1.6, T_L)
+            bp[:, 1] += v_bk * clock["dt_tail"] + 0.05 * np.sin(n_by * ph_c + bk_phase)
+        else:
+            bp[:, 1] += 0.08 * t + 0.05 * np.sin(t * 0.9 + bk_phase)
+        bp[:, 1] = ((bp[:, 1] + 1.9) % 3.8) - 1.9
+        bsx, bsy, bzd, _ = project_points(bp, cam_rot, cam_target, cam_dist, fov_scale)
+        for i in range(n_bokeh):
+            bx, by = int(round(bsx[i])), int(round(bsy[i]))
+            if 0 <= bx < WIDTH and 0 <= by < HEIGHT:
+                if use_periodic:
+                    twinkle = (0.50 + 0.50 * math.sin(n_btw * ph_c + bk_phase[i])) * bg_fade
+                else:
+                    twinkle = (0.50 + 0.50 * math.sin(t * 1.6 + bk_phase[i])) * bg_fade
+                r_orb = int(round((10.0 + (i % 4) * 4.0) * (HEIGHT / 1080.0)))
+                cv2.circle(bk_gold if i % 4 == 0 else bk_white, (bx, by), r_orb, (float(0.30 * twinkle * layer_w),), -1, lineType=cv2.LINE_AA)
+
+    if clock is None:
+        _draw_bokeh_layer(1.0, False)
+    else:
+        _draw_bokeh_layer(1.0 - clock["w"], False)
+        _draw_bokeh_layer(clock["w"], True)
     bk_gold = cv2.GaussianBlur(bk_gold, (0, 0), 6.0)[..., None]
     bk_white = cv2.GaussianBlur(bk_white, (0, 0), 6.0)[..., None]
     cf = canvas.astype(np.float32)
@@ -1865,7 +2042,7 @@ def find_ffmpeg_binary():
     if which_bin:
         return which_bin
     try:
-        import imageio_ffmpeg
+        import imageio_ffmpeg  # pyrefly: ignore[missing-import]
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
         pass
@@ -1908,7 +2085,7 @@ def render_full_video(output_mp4, max_frames=None):
         print("FFmpeg not found; using OpenCV VideoWriter fallback", flush=True)
         cv_writer = cv2.VideoWriter(
             output_mp4,
-            cv2.VideoWriter_fourcc(*"mp4v"),
+            getattr(cv2, "VideoWriter_fourcc")(*"mp4v"),
             FPS,
             (WIDTH, HEIGHT)
         )
@@ -1919,8 +2096,10 @@ def render_full_video(output_mp4, max_frames=None):
     with mp.Pool(processes=num_workers, initializer=init_worker, initargs=(WIDTH, HEIGHT, SHOW_HUD, STUDIO_STYLE)) as pool:
         for idx, frame in enumerate(pool.imap(render_frame, range(target_frames), chunksize=4)):
             if proc is not None:
+                assert proc.stdin is not None
                 proc.stdin.write(frame.tobytes())
             else:
+                assert cv_writer is not None
                 cv_writer.write(frame)
 
             if (idx + 1) % 10 == 0 or (idx + 1) == target_frames:
@@ -1936,10 +2115,164 @@ def render_full_video(output_mp4, max_frames=None):
             print("FFmpeg stderr:\n", stderr_out, flush=True)
             raise RuntimeError(f"FFmpeg encoding failed with exit code {proc.returncode}")
     else:
+        assert cv_writer is not None
         cv_writer.release()
 
     size_mb = os.path.getsize(output_mp4) / (1024.0 * 1024.0)
     print(f"Render complete: {output_mp4} ({size_mb:.2f} MB in {time.time() - t_start:.1f}s)", flush=True)
+
+
+TAIL_CFG = None
+FRAMES_DIR = None
+
+
+def _frame_path(i):
+    return os.path.join(FRAMES_DIR, f"f_{i:04d}.png")
+
+
+def _png_ok(path):
+    try:
+        if os.path.getsize(path) < 2000:
+            return False
+        with open(path, "rb") as fh:
+            fh.seek(-12, os.SEEK_END)
+            return b"IEND" in fh.read()
+    except OSError:
+        return False
+
+
+def init_tail_worker(w, h, show_hud, style, bridge_sec, loop_sec, petal_strategy, frames_dir):
+    global TAIL_CFG, FRAMES_DIR
+    init_worker(w, h, show_hud, style)
+    TAIL_CFG = (float(bridge_sec), float(loop_sec), str(petal_strategy))
+    FRAMES_DIR = frames_dir
+
+
+def render_tail_and_save(k):
+    bridge_sec, loop_sec, petal_strategy = TAIL_CFG
+    img = render_tail_frame(k, bridge_sec=bridge_sec, loop_sec=loop_sec, petal_strategy=petal_strategy)
+    tmp = _frame_path(k) + ".tmp.png"
+    cv2.imwrite(tmp, img, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+    os.replace(tmp, _frame_path(k))
+    return k
+
+
+def run_selftest(verbose=True):
+    init_worker(WIDTH, HEIGHT, False, STUDIO_STYLE)
+    fails = []
+    if not SCENE_ELEMENTS:
+        fails.append("SCENE_ELEMENTS is empty")
+    if not PFLOWERS:
+        fails.append("PFLOWERS is empty")
+    for idx, el in enumerate(SCENE_ELEMENTS):
+        if el.surf_t0 > el.surf_t1:
+            fails.append(f"el[{idx}] surf_t0 > surf_t1")
+        if el.wire_t0 > el.wire_t1:
+            fails.append(f"el[{idx}] wire_t0 > wire_t1")
+    for f_idx in (0, TOTAL_FRAMES // 2, TOTAL_FRAMES - 1):
+        img = render_frame(f_idx, TOTAL_FRAMES)
+        if img.shape != (HEIGHT, WIDTH, 3):
+            fails.append(f"frame {f_idx} bad shape {img.shape}")
+    if verbose:
+        print(f"Tulip self-test: {len(SCENE_ELEMENTS)} elements, {len(PFLOWERS)} flowers, {len(fails)} failures", flush=True)
+        for f in fails:
+            print("  FAIL", f, flush=True)
+    return fails
+
+
+def render_tail_video(output_mp4, bridge_sec=3.0, loop_sec=16.0, petal_strategy="s2", max_frames=None, keep_frames=True):
+    global FRAMES_DIR
+    ffmpeg_bin = find_ffmpeg_binary()
+    if not ffmpeg_bin:
+        raise RuntimeError("ffmpeg not found")
+    total_tail = int(round((bridge_sec + loop_sec) * FPS))
+    target = total_tail if max_frames is None else min(total_tail, max_frames)
+    FRAMES_DIR = os.path.splitext(output_mp4)[0] + f"_frames_{WIDTH}x{HEIGHT}"
+    os.makedirs(FRAMES_DIR, exist_ok=True)
+    for fn in os.listdir(FRAMES_DIR):
+        if fn.endswith(".tmp.png"):
+            os.remove(os.path.join(FRAMES_DIR, fn))
+    todo = [i for i in range(target) if not (os.path.isfile(_frame_path(i)) and _png_ok(_frame_path(i)))]
+    print(f"Rendering {len(todo)} missing of {target} tulip tail frames ({bridge_sec:.1f}s bridge + {loop_sec:.1f}s loop, strat={petal_strategy}) "
+          f"at {WIDTH}x{HEIGHT} ({FPS} fps) [{target - len(todo)} on disk]", flush=True)
+    t_start = time.time()
+    workers = min(8, os.cpu_count() or 1)
+    done = 0
+    if todo:
+        if workers > 1:
+            with mp.Pool(processes=workers, initializer=init_tail_worker,
+                         initargs=(WIDTH, HEIGHT, SHOW_HUD, STUDIO_STYLE, bridge_sec, loop_sec, petal_strategy, FRAMES_DIR)) as pool:
+                for _ in pool.imap_unordered(render_tail_and_save, todo, chunksize=2):
+                    done += 1
+                    if done % 10 == 0 or done == len(todo):
+                        el = time.time() - t_start
+                        rate = done / max(el, 1e-4)
+                        print(f"[{done:3d}/{len(todo)}] {rate:5.2f} fps | elapsed {el:6.1f}s | ETA {(len(todo) - done) / max(rate, 1e-4):6.1f}s", flush=True)
+        else:
+            init_tail_worker(WIDTH, HEIGHT, SHOW_HUD, STUDIO_STYLE, bridge_sec, loop_sec, petal_strategy, FRAMES_DIR)
+            for i in todo:
+                render_tail_and_save(i)
+                done += 1
+                if done % 10 == 0 or done == len(todo):
+                    el = time.time() - t_start
+                    rate = done / max(el, 1e-4)
+                    print(f"[{done:3d}/{len(todo)}] {rate:5.2f} fps | elapsed {el:6.1f}s | ETA {(len(todo) - done) / max(rate, 1e-4):6.1f}s", flush=True)
+
+    tmp_mp4 = output_mp4 + ".part.mp4"
+    cmd = [
+        ffmpeg_bin, "-y", "-loglevel", "error", "-framerate", str(FPS),
+        "-i", os.path.join(FRAMES_DIR, "f_%04d.png"),
+        "-frames:v", str(target), "-c:v", "libx264", "-preset", "medium",
+        "-pix_fmt", "yuv420p", "-crf", "20", "-g", "30", "-bf", "0",
+        "-force_key_frames", f"{bridge_sec:.6f}",
+        "-movflags", "+faststart", tmp_mp4
+    ]
+    r = subprocess.run(cmd, stderr=subprocess.PIPE)
+    if r.returncode != 0:
+        if os.path.exists(tmp_mp4):
+            os.remove(tmp_mp4)
+        print(r.stderr.decode("utf-8", errors="replace"), flush=True)
+        raise RuntimeError(f"FFmpeg tail encoding failed with exit code {r.returncode}")
+    os.replace(tmp_mp4, output_mp4)
+
+    init_tail_worker(WIDTH, HEIGHT, SHOW_HUD, STUDIO_STYLE, bridge_sec, loop_sec, petal_strategy, FRAMES_DIR)
+    intro_last = render_frame(TOTAL_FRAMES - 1, TOTAL_FRAMES).astype(np.float32)
+    tail_first = cv2.imread(_frame_path(0)).astype(np.float32)
+    mad_join = float(np.mean(np.abs(tail_first - intro_last)))
+
+    mads = []
+    prev = tail_first
+    for i in range(1, target):
+        im = cv2.imread(_frame_path(i)).astype(np.float32)
+        mads.append(float(np.mean(np.abs(im - prev))))
+        prev = im
+
+    loop_start_idx = min(target - 1, int(round(bridge_sec * FPS)))
+    loop_mads = mads[max(0, loop_start_idx - 1):] or mads
+    median_loop_mad = float(np.median(loop_mads))
+    max_tail_mad = float(max(mads)) if mads else 0.0
+
+    mad_wrap = 0.0
+    if target == total_tail and loop_start_idx < target:
+        im_loop_start = cv2.imread(_frame_path(loop_start_idx)).astype(np.float32)
+        im_last = cv2.imread(_frame_path(target - 1)).astype(np.float32)
+        mad_wrap = float(np.mean(np.abs(im_loop_start - im_last)))
+
+    limit_seam = 1.3 * max(median_loop_mad, 1e-4)
+    gate_join = mad_join <= limit_seam
+    gate_wrap = (mad_wrap <= limit_seam) if target == total_tail else True
+    gate_spike = max_tail_mad <= 2.0
+    overall = gate_join and gate_wrap and gate_spike
+    print(
+        f"QA [{'PASS' if overall else 'FAIL'}]: median_loop_mad={median_loop_mad:.3f} | "
+        f"join_mad={mad_join:.3f} ({'OK' if gate_join else 'FAIL'} <= {limit_seam:.3f}) | "
+        f"wrap_mad={mad_wrap:.3f} ({'OK' if gate_wrap else 'FAIL'} <= {limit_seam:.3f}) | "
+        f"max_tail_mad={max_tail_mad:.3f} ({'OK' if gate_spike else 'FAIL'} <= 2.0)",
+        flush=True,
+    )
+    size_mb = os.path.getsize(output_mp4) / (1024.0 * 1024.0)
+    print(f"Tail render complete: {output_mp4} ({size_mb:.2f} MB in {time.time() - t_start:.1f}s)", flush=True)
+    return overall
 
 
 if __name__ == "__main__":
@@ -1953,6 +2286,12 @@ if __name__ == "__main__":
     parser.add_argument("--hud", action="store_true", help="Draw botanical specimen telemetry overlay")
     parser.add_argument("--backdrop", choices=["ivory", "pearl", "champagne"], default="ivory",
                         help="Light studio backdrop treatment (default: ivory)")
+    parser.add_argument("--selftest", action="store_true", help="Run scene & frame smoke self-test")
+    parser.add_argument("--tail", action="store_true", help="Render seamless periodic tail clip (bridge + loop)")
+    parser.add_argument("--bridge", type=float, default=3.0, help="Bridge duration in seconds (default: 3.0)")
+    parser.add_argument("--loop", type=float, default=16.0, help="Periodic loop duration in seconds (default: 16.0)")
+    parser.add_argument("--petal-strategy", choices=["s1", "s2"], default="s2",
+                        help="Drifting petal periodicity strategy: s1 (speed-snap) or s2 (fade-at-wrap)")
     args = parser.parse_args()
 
     if args.aspect == "portrait":
@@ -1963,9 +2302,22 @@ if __name__ == "__main__":
     SHOW_HUD = args.hud
     STUDIO_STYLE = args.backdrop
 
-    if args.preview:
+    if args.selftest:
+        sys.exit(1 if run_selftest() else 0)
+    elif args.preview:
         out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "previews")
         render_preview_keyframes(out_dir)
+    elif args.tail:
+        out_name = args.out or f"tulip_tail_{args.aspect}.mp4"
+        out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), out_name)
+        ok = render_tail_video(
+            out_path,
+            bridge_sec=args.bridge,
+            loop_sec=args.loop,
+            petal_strategy=args.petal_strategy,
+            max_frames=args.frames,
+        )
+        sys.exit(0 if ok else 1)
     else:
         out_name = args.out or (f"tulip_{args.aspect}.mp4")
         out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), out_name)

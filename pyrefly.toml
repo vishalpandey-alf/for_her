@@ -1,0 +1,4 @@
+python-interpreter-path = "C:\\Users\\HP\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"
+
+[errors]
+unnecessary-type-conversion = false
