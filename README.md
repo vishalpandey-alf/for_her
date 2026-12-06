@@ -1,108 +1,106 @@
-# Blue Tulip 3D Botanical Animation (v2.4.0)
+# Endless Bloom — 3D Botanical Animation (Tulip & Rose)
 
-A Python-based 3D procedural botanical animation project that creates a cinematic, photorealistic Blue Tulip (*Tulipa*, stylized sapphire cultivar) blooming sequence on a light ivory studio backdrop with an interactive gesture-controlled web showcase.
+Procedural 3D botanical animation system (`Python / NumPy / OpenCV / FFmpeg`) paired with an interactive WebP frame-pack WebGL player (`src/main.js` + `src/framepack.js`) featuring touch/mouse scrubbing, looped audio, mode switching (`tulip` / `rose`), and MediaPipe Hand Cam control.
 
 ## Project Structure
 
 ```text
-flower2_python/
-├── ffmpeg.exe
-├── generate_tulip_animation.py
-├── play.py
-├── server.py
-├── verify_metrics.py
-├── tulip_landscape.mp4
-├── tulip_portrait.mp4
+flower2_python-main/
+├── generate_tulip_animation.py       # Tulip master & tail MP4 renderer
+├── generate_rose_animation (1).py    # Rose master & tail MP4 renderer
+├── scripts/
+│   ├── build_frames.py               # MP4 -> WebP .pack builder + build/frames_index.json
+│   ├── build_media.py                # Legacy MP4 delivery transcoder + audio packaging
+│   └── export_site.py                # Frozen-Flask static export to site/
+├── src/
+│   ├── main.js                       # WebGL quad player, state machine, signal pipeline, ?debug=1 HUD
+│   ├── hand.worker.js                # Off-main-thread MediaPipe Tasks Vision HandLandmarker worker
+│   └── framepack.js                  # Range-streaming WebP Clip & Deck decode cache
+├── static/
+│   ├── js/modes/                     # Mode registry & manifest loader
+│   ├── js/ui/                        # Toast UI
+│   └── vendor/mediapipe/             # Vendored Tasks Vision WASM + hand_landmarker.task & legacy hands fallback
 ├── templates/
-│   └── index.html
-├── prd.md
+│   └── index.html                    # HTML shell
+├── server.py                         # Flask local server & JSON APIs
+├── play.py                           # Desktop OpenCV preview player
+├── verify_metrics.py                 # Geometry & video QA checks
+├── netlify.toml                      # Netlify build configuration
+├── _headers / _redirects             # Static hosting headers & API aliases
+├── prd.md                            # Product Requirements Document
+├── architecture.md                   # Detailed system & runtime architecture
+├── WORKFLOW.md                       # End-to-end render, pack, build & deploy workflow
 └── README.md
 ```
 
-## About the Project
+## Animation Modes
 
-This project uses Python, NumPy, OpenCV, and FFmpeg to generate a stylized, photorealistic 3D botanical animation of a bouquet of 18 Blue Tulip heads (15 open layered blooms and 3 closed 6-tepal imbricate buds) across 14 caulescent stems, 18 coaxial peduncle necks, and 29 broad glaucous leaves. Each open flower features 9 two-sided sapphire tepals (3 outer, 3 inner, 3 ruffled petaloids) unfolded via pre-solved `P_states` poses, 6 golden-amber bilobed stamens, and a central 3-lobed pistil.
-
-## Animation Stages
-
-1. **Stem & Foliage Elongation (0.0s – 3.0s)** – 14 slender, curved green stems rise with 29 glaucous lanceolate leaves.
-2. **Bud & Neck Formation (3.0s – 6.0s)** – Coaxial peduncle necks with receptacle domes connect stems to closed 6-tepal imbricate buds.
-3. **Tepal Unfolding (6.0s – 9.0s)** – 9 tepals per open flower separate via continuous `P_states` interpolation with two-sided sapphire pigment and azure subsurface scattering.
-4. **Androecium Maturation (9.0s – 13.0s)** – 6 golden-amber stamens mature and dehisce with pollen shimmer around the 3-lobed pistil.
-5. **Full Radiant Anthesis & Orbital Reveal (13.0s – 30.0s)** – Full open bloom, orbital camera rotation, golden pollen motes, and drifting two-sided sapphire tepals.
-
-## Technologies Used
-
-- Python 3.10+ (NumPy, OpenCV)
-- FFmpeg (bundled `ffmpeg.exe` or system PATH, all-intra `-g 1 -bf 0 -crf 18`)
-- Three.js r183 (HDR EffectComposer, UnrealBloomPass, WebGL)
-- MediaPipe Hands (Zero-latency camera hand-tracking)
-- One Euro Filter & Spring Physics (Ultra-smooth gesture scrub)
+- **Blue Tulip (`tulip`)**: 18 flower heads (15 open layered blooms + 3 closed 6-tepal buds), 14 caulescent stems, 29 glaucous leaves, 30.0s intro + seamless tail loop.
+- **Red Rose (`rose`)**: 3D red rose bouquet with satin ribbon and dew drops, 18.0s intro + seamless tail loop.
 
 ## Requirements
 
-- Python 3.10+
-- NumPy
-- OpenCV (`opencv-python`)
-- Flask (`flask`)
-- FFmpeg (bundled as `ffmpeg.exe` in project root)
+- Python 3.10+ (`numpy`, `opencv-python`, `flask`, `Flask-Frozen`)
+- Node.js 20+ (`vite`)
+- FFmpeg (bundled `ffmpeg.exe` or system PATH)
 
-Install the Python packages:
+Install dependencies:
 
 ```bash
 pip install -r requirements.txt
+pip install opencv-python
+npm ci
 ```
 
 ## How to Run
 
-### 1. Web Showcase (Localhost Website)
+### 1. Build WebP Frame Packs & Static Site
 
-Start the interactive web server:
+`build/frames_index.json` must exist before `npm run build` because `src/main.js` imports it:
 
 ```bash
-python server.py
+python scripts/build_frames.py --tiers sd   # or omit --tiers for hd,sd
+npm run build
+python scripts/export_site.py
 ```
 
-Then navigate to: **`http://localhost:5000`**
-
-Features:
-- Responsive full-screen viewport (`tulip_landscape.mp4` on PC/landscape, `tulip_portrait.mp4` on mobile/portrait) with all-intra frame encoding (`-g 1 -bf 0`) for zero-lag scrubbing.
-- **3D HDR WebGL Compositor (Three.js `EffectComposer` + `UnrealBloomPass` + GSAP)**: real-time 3D double-helix sapphire/gold stardust spiral & luminous orbital ribbons that steer, tilt, and flare with hand or pointer gestures.
-- **One Euro Filter + Spring Physics Hand Tracking**: adaptive smoothing over MediaPipe Hands pinch & spread for zero-jitter, silky blossom opening.
-- **Living Post-Bloom Aura**: petals sway organically in a GLSL breeze alongside 3D floating sapphire tepals and animated background aurora gradients.
-- Touch & pointer controls (2-finger pinch, 1-finger drag, wheel scrub, tap pause/resume) with `>= 44px` touch targets.
-
-### 2. Desktop Viewer
+Serve the static `site/` output with HTTP Range support:
 
 ```bash
-python play.py
+npx serve site
 ```
 
-### 3. Render Full Animation
+Open the printed URL (e.g. `http://localhost:3000`). Useful query params:
+- `?debug=1` — live telemetry overlay (`tier`, `phase`, `tick fps`, `slow(>25ms)`, `decode-miss %`, `hand Hz`, `inf ms`, `stride`, `cache`, `dl`)
+- `?tier=sd` or `?tier=hd` — force pack tier (`sd`: 960px q74, `hd`: 1920px q92 native)
+- `?mode=tulip` or `?mode=rose` — initial flower mode
+
+### 2. Controls
+
+- **Drag / Two-finger pinch / Mouse wheel**: Scrub bloom timeline
+- **Arrow Left / Arrow Right**: Seek `-0.5s` / `+0.5s`
+- **Space / `R` / Restart button**: Restart intro
+- **`1` / `2` / Speed button**: Cycle `0.5x`, `1.0x`, `1.5x`, `2.0x`
+- **Hand Cam**: Off-main-thread Web Worker `HandLandmarker` (with legacy `hands.js` fallback), 3s calibration, 1.5% dead zone, 50ms velocity prediction, 300ms dropout hold, One Euro Filter + damped spring physics, and continuous alive loop at full bloom
+- **Mode button**: 280ms cross-fade between Tulip and Rose
+- **Sound button**: Toggle looped background audio
+
+### 3. Render Master MP4s & Verify
 
 ```bash
-# Render 1920x1080 landscape:
+# Render 1920x1080 landscape / 1080x1920 portrait tulip MP4s:
 python generate_tulip_animation.py --aspect landscape --out tulip_landscape.mp4
-
-# Render 1080x1920 portrait:
 python generate_tulip_animation.py --aspect portrait --out tulip_portrait.mp4
-```
 
-### 4. Quick Keyframe Previews & Automated Verification
+# Desktop viewer:
+python play.py
 
-```bash
-# Export keyframe PNGs to ./previews/
-python generate_tulip_animation.py --aspect portrait --preview
-
-# Verify geometry connectivity, encode contract, and temporal stability
+# Verify geometry connectivity, encode contract, and temporal stability:
 python verify_metrics.py --videos
 ```
 
-## Video Specifications
+### 4. Moon Mode (Real-Time WebGL2)
 
-- Resolution: 1920 × 1080 (Landscape) / 1080 × 1920 (Portrait)
-- Frame rate: 30 FPS
-- Duration: 30.0 seconds
-- Total frames: 900 (All I-frames `-g 1 -bf 0`)
-- Codec: H.264 / yuv420p / CRF 18 (`moov` before `mdat`)
-- File size: ~51.7 MB (Landscape) / ~81.2 MB (Portrait)
+- **Cycle**: `tulip` → `rose` → `moon` → `tulip`
+- **Assets**: `python scripts/build_moon_assets.py --assets moon/assets` (procedural star field fallback when `stars.csv` is absent)
+- **Credits**: Moon colour and elevation data courtesy of NASA/GSFC Scientific Visualization Studio and the LRO LROC/LOLA teams (public domain).

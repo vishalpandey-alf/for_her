@@ -15,7 +15,7 @@ export async function fetchManifest(mode, signal) {
   const res = await fetch(`/data/manifest/${mode}.json`, { cache: 'no-store', signal });
   if (!res.ok) throw new Error(`Manifest HTTP ${res.status}`);
   const m = await res.json();
-  if (!m || m.id !== mode || !m.intro || typeof m.intro.duration !== 'number') {
+  if (!m || m.id !== mode || (!m.intro && m.kind !== 'realtime')) {
     throw new Error(`Malformed manifest for ${mode}`);
   }
   return m;

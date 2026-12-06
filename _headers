@@ -22,3 +22,7 @@
 /media/*
   Cache-Control: public, max-age=31536000, immutable
   Accept-Ranges: bytes
+
+/media/moon/*
+  Cache-Control: public, max-age=31536000, immutable
+  Accept-Ranges: bytes

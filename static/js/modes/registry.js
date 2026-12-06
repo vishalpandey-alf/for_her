@@ -4,6 +4,7 @@
 export const MODES = {
   tulip: {
     id: 'tulip',
+    kind: 'framepack',
     buttonLabel: 'Rose',
     ariaSwitchLabel: 'Switch to rose animation',
     title: 'Tulip 3D Botanical Animation',
@@ -17,6 +18,7 @@ export const MODES = {
   },
   rose: {
     id: 'rose',
+    kind: 'framepack',
     buttonLabel: 'Tulip',
     ariaSwitchLabel: 'Switch to tulip animation',
     title: 'Rose 3D Botanical Animation',
@@ -28,16 +30,30 @@ export const MODES = {
     bloomStartSec: 2.0,
     bloomEndSec: 12.0,
   },
+  moon: {
+    id: 'moon',
+    kind: 'realtime',
+    buttonLabel: 'Tulip',
+    ariaSwitchLabel: 'Switch to tulip animation',
+    title: 'Moon 3D Lunar Observation',
+    accent: '#cbd5e1',
+    accentDark: '#475569',
+    accentGlow: 'rgba(203, 213, 225, 0.5)',
+  },
 };
 
-export function otherMode(mode) {
-  return mode === 'tulip' ? 'rose' : 'tulip';
+export function nextMode(mode) {
+  if (mode === 'tulip') return 'rose';
+  if (mode === 'rose') return 'moon';
+  return 'tulip';
 }
+
+export const otherMode = nextMode;
 
 export function getModeConfig(mode) {
   return MODES[mode] || MODES.tulip;
 }
 
 export function isValidMode(mode) {
-  return mode === 'tulip' || mode === 'rose';
+  return mode === 'tulip' || mode === 'rose' || mode === 'moon';
 }

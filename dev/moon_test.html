@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moon renderer dev harness</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; top: 8px; color: #9fb0c8; font: 12px/1.4 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="moonWebgl"></canvas>
+<div id="hud"></div>
+<script type="module">
+import { MoonRenderer } from '../src/modes/moon/MoonRenderer.js';
+
+// Query: size=1024 (square CSS px, default full window) yaw=deg pitch=deg zoom phase=deg
+//        tier=2k|4k|8k radius=0.455 (disc radius / min dimension) spin=1 (animate) debug=1
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) ? parseFloat(q.get(k)) : d);
+const canvas = document.getElementById('moonWebgl');
+const size = num('size', 0);
+if (size) { canvas.style.width = size + 'px'; canvas.style.height = size + 'px'; }
+
+const opts = {};
+if (q.has('radius')) opts.radiusFrac = num('radius', 0.36);
+for (const k of ['relief', 'sat', 'exposure', 'moonGain', 'starGain', 'vignette']) if (q.has(k)) opts[k] = num(k, 1);
+const moon = new MoonRenderer(canvas, opts);
+window.__moon = moon;
+window.__errors = [];
+addEventListener('error', (e) => window.__errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => window.__errors.push(String(e.reason)));
+
+function fit() {
+  const r = canvas.getBoundingClientRect();
+  moon.resize(r.width, r.height, num('dpr', window.devicePixelRatio || 1));
+}
+
+try {
+  await moon.init({ indexUrl: '/build/moon_index.json', search: location.search });
+  moon.setYaw(num('yaw', 0) * Math.PI / 180);
+  moon.setPitch(num('pitch', 0) * Math.PI / 180);
+  moon.setZoom(num('zoom', 1));
+  moon.setPhaseDeg(num('phase', 9));
+  moon.setRevealTime(q.has('reveal') ? num('reveal', 99) : 99); // skip the fade-in unless asked
+  fit();
+  addEventListener('resize', fit);
+  // wait for the background tier upgrade so captures use the final texture
+  const want = moon.targetTier;
+  const t0 = performance.now();
+  while (moon.tier !== want && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 100));
+  moon.render();
+  window.__capture = () => { moon.render(); return canvas.toDataURL('image/png'); };
+  window.__ready = true;
+
+  let last = performance.now();
+  const hud = document.getElementById('hud');
+  const loop = (t) => {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    if (q.has('spin')) moon.setYaw(moon.getYaw() + dt * Math.PI * 2 / 60);
+    if (q.has('reveal')) moon.update(dt);
+    moon.render();
+    if (q.has('debug')) hud.textContent = JSON.stringify(moon.getStats(), null, 1);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+} catch (e) {
+  window.__errors.push(String(e && e.stack || e));
+  window.__ready = 'error';
+  document.getElementById('hud').textContent = String(e && e.stack || e);
+}
+</script>
+</body>
+</html>

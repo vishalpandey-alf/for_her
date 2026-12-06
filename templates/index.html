@@ -56,27 +56,7 @@
       cursor: grabbing;
     }
 
-    /* Base Video (fallback visible until WebGL compositor renders Frame 1) */
-    video#tulipVideo {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-    }
-
-    body.webgl-ready video#tulipVideo {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 2px;
-      height: 2px;
-      opacity: 0.001;
-      pointer-events: none;
-    }
-
-    /* Three.js HDR WebGL Canvas */
+    /* WebGL frame-pack canvas */
     canvas#tulipWebgl {
       position: fixed;
       inset: 0;
@@ -87,7 +67,7 @@
       pointer-events: none;
     }
 
-    /* Minimalist Floating Transport Bar (>= 44px touch targets) */
+    /* Apple-Style Glassmorphism Floating Dock (>= 44px touch targets) */
     .controls-pill {
       position: fixed;
       bottom: max(24px, env(safe-area-inset-bottom, 24px));
@@ -96,50 +76,166 @@
       z-index: 10;
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      background: rgba(8, 14, 28, 0.78);
-      backdrop-filter: blur(24px) saturate(1.8);
-      -webkit-backdrop-filter: blur(24px) saturate(1.8);
-      border: 1px solid rgba(143, 195, 255, 0.22);
+      gap: 10px;
+      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.45);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       border-radius: 40px;
-      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65), 0 0 25px rgba(78, 168, 255, 0.28);
-      transition: opacity 0.4s ease, transform 0.4s ease;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 12px 40px rgba(0, 0, 0, 0.45);
+      transition: opacity 0.4s ease, transform 0.4s ease, background 0.35s ease;
+      will-change: opacity;
+      max-width: calc(100vw - 24px);
+    }
+
+    body.theme-dark .controls-pill {
+      background: rgba(22, 22, 26, 0.45);
     }
 
     .controls-pill.faded {
-      opacity: 0.22;
+      opacity: 0.28;
     }
 
     .controls-pill.faded:hover {
       opacity: 1;
     }
 
+    .scene-switcher {
+      position: relative;
+      display: flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 30px;
+      background: rgba(0, 0, 0, 0.08);
+    }
+
+    body.theme-dark .scene-switcher {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .scene-indicator {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      height: calc(100% - 4px);
+      width: 0;
+      border-radius: 26px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+      box-shadow: 0 2px 12px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.42s cubic-bezier(0.34, 1.4, 0.64, 1), width 0.36s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.3s ease;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .scene-btn {
+      position: relative;
+      z-index: 1;
+      min-height: 40px;
+      min-width: 64px;
+      padding: 0 14px;
+      border: none;
+      background: transparent;
+      color: rgba(18, 22, 32, 0.78);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      border-radius: 26px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: color 0.2s ease, transform 0.15s ease;
+      white-space: nowrap;
+    }
+
+    body.theme-dark .scene-btn {
+      color: rgba(255, 255, 255, 0.72);
+    }
+
+    .scene-btn:hover {
+      color: rgba(18, 22, 32, 1);
+    }
+
+    body.theme-dark .scene-btn:hover {
+      color: #ffffff;
+    }
+
+    .scene-btn.active {
+      color: #ffffff;
+    }
+
+    .scene-btn:active {
+      transform: scale(0.96);
+    }
+
+    .scene-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .dock-divider {
+      width: 1px;
+      height: 24px;
+      background: rgba(0, 0, 0, 0.14);
+      flex-shrink: 0;
+    }
+
+    body.theme-dark .dock-divider {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .action-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .ctrl-btn {
       min-height: 44px;
       min-width: 44px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(143, 195, 255, 0.22);
-      color: #fff;
-      font-size: 0.82rem;
+      background: rgba(255, 255, 255, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: rgba(18, 22, 32, 0.90);
+      font-size: 0.8rem;
       font-weight: 600;
-      padding: 0 16px;
+      padding: 0 13px;
       border-radius: 25px;
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: all 0.2s ease;
-      letter-spacing: 0.04em;
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease, color 0.2s ease;
+      letter-spacing: 0.03em;
       white-space: nowrap;
     }
 
-    .ctrl-btn:hover,
-    .ctrl-btn:active {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: var(--accent);
+    body.theme-dark .ctrl-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.42);
+      border-color: rgba(255, 255, 255, 0.48);
+    }
+
+    body.theme-dark .ctrl-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.30);
       color: #fff;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.96);
+    }
+
+    .ctrl-btn svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
     }
 
     .ctrl-btn:focus-visible {
@@ -154,7 +250,7 @@
 
     .ctrl-btn.active {
       background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-      border-color: var(--accent);
+      border-color: rgba(255, 255, 255, 0.35);
       color: #ffffff;
       box-shadow: 0 0 18px var(--accent-glow);
     }
@@ -230,23 +326,40 @@
       transform: translateX(-50%) translateY(-10px);
       z-index: 11;
       max-width: calc(100vw - 24px);
-      background: rgba(8, 14, 28, 0.82);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid rgba(78, 168, 255, 0.38);
-      color: #8fc3ff;
-      padding: 8px 18px;
+      background: rgba(22, 22, 26, 0.52);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #e2e8f0;
+      padding: 8px 16px;
       border-radius: 30px;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-weight: 600;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 28px rgba(0, 0, 0, 0.35);
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.25s ease, transform 0.25s ease, border-color 0.4s ease, box-shadow 0.4s ease;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       white-space: nowrap;
+    }
+
+    .hud-icon {
+      display: none;
+      width: 15px;
+      height: 15px;
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+
+    body.theme-dark .hud-icon {
+      display: inline-flex;
+    }
+
+    body.theme-dark .bloom-mini-bar {
+      display: none;
     }
 
     .bloom-hud.visible {
@@ -272,7 +385,6 @@
       height: 100%;
       width: 0%;
       background: linear-gradient(90deg, #1f4fbf, #8fc3ff);
-      transition: width 0.04s linear;
     }
 
     /* Small Centered Pause Notice */
@@ -367,19 +479,63 @@
       opacity: 0;
     }
 
-    @media (max-width: 520px) {
+    @media (max-width: 1024px) {
       .controls-pill {
-        gap: 6px;
-        padding: 5px 10px;
-        max-width: calc(100vw - 20px);
+        gap: 8px;
+        padding: 5px 8px;
       }
 
       .ctrl-btn {
         font-size: 0.76rem;
-        padding: 0 12px;
+        padding: 0 11px;
       }
 
-      .time-readout {
+      .scene-btn {
+        min-width: 56px;
+        padding: 0 11px;
+        font-size: 0.76rem;
+      }
+    }
+
+    @media (max-width: 767px) {
+      .controls-pill {
+        width: calc(100% - 24px);
+        max-width: 420px;
+        bottom: max(14px, env(safe-area-inset-bottom, 14px));
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 8px;
+        border-radius: 24px;
+      }
+
+      .scene-switcher {
+        width: 100%;
+      }
+
+      .scene-btn {
+        flex: 1;
+        min-width: 0;
+        min-height: 40px;
+      }
+
+      .dock-divider {
+        display: none;
+      }
+
+      .action-controls {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .action-controls .ctrl-btn {
+        flex: 1;
+        padding: 0 8px;
+        min-width: 44px;
+      }
+
+      .action-controls .btn-label {
         display: none;
       }
 
@@ -390,16 +546,141 @@
       }
     }
 
-    @media (max-width: 380px) {
-      .controls-pill {
-        gap: 4px;
-        padding: 4px 8px;
-      }
+    /* Premium Glassmorphism Hand Control Guide Modal (Moon) */
+    .guide-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(0, 0, 0, 0.42);
+      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(6px);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
 
-      .ctrl-btn {
-        font-size: 0.72rem;
-        padding: 0 10px;
-      }
+    .guide-backdrop.open {
+      display: flex;
+      opacity: 1;
+    }
+
+    .guide-modal {
+      width: calc(100% - 16px);
+      max-width: 380px;
+      padding: 20px 20px 18px;
+      border-radius: 26px;
+      background: rgba(22, 22, 28, 0.68);
+      -webkit-backdrop-filter: blur(28px) saturate(180%);
+      backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 24px 60px rgba(0, 0, 0, 0.65);
+      color: #f1f5f9;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transform: scale(0.96);
+      transition: transform 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
+    }
+
+    .guide-backdrop.open .guide-modal {
+      transform: scale(1);
+    }
+
+    .guide-header {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      text-align: center;
+    }
+
+    .guide-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #ffffff;
+    }
+
+    .guide-sub {
+      font-size: 0.74rem;
+      color: rgba(226, 232, 240, 0.72);
+    }
+
+    .guide-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .guide-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .guide-graphic {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #93c5fd;
+    }
+
+    .guide-graphic svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    .guide-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .guide-text strong {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .guide-text span {
+      font-size: 0.72rem;
+      line-height: 1.35;
+      color: rgba(226, 232, 240, 0.78);
+    }
+
+    .guide-proceed {
+      min-height: 44px;
+      width: 100%;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 22px;
+      background: linear-gradient(135deg, #cbd5e1, #64748b);
+      color: #0f172a;
+      font-size: 0.84rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      transition: transform 0.15s ease, filter 0.2s ease;
+    }
+
+    .guide-proceed:hover {
+      filter: brightness(1.06);
+    }
+
+    .guide-proceed:active {
+      transform: scale(0.97);
     }
   </style>
 
@@ -407,18 +688,18 @@
 
 <body>
 
-  <!-- Responsive Video Source + WebGL HDR Viewport -->
+  <!-- WebGL viewport (frame packs drawn on one quad) -->
   <div class="video-viewport" id="viewport">
-    <video id="tulipVideo" autoplay muted playsinline preload="auto" {% if media_base_url %} crossorigin="anonymous" {%
-      endif %}></video>
-    <video id="tailVideo" muted playsinline preload="auto" {% if media_base_url %} crossorigin="anonymous" {% endif %}
-      style="position:fixed;top:0;left:0;width:2px;height:2px;opacity:0.001;pointer-events:none;"></video>
     <audio id="bgAudio" loop preload="auto"{% if media_base_url %} crossorigin="anonymous"{% endif %}></audio>
     <canvas id="tulipWebgl"></canvas>
   </div>
+  <div id="moonContainer" style="position:fixed;inset:0;z-index:3;display:none;touch-action:none;"></div>
 
-  <!-- Live Bloom Gesture Feedback HUD -->
+  <!-- Live Gesture / Bloom Feedback HUD -->
   <div class="bloom-hud" id="bloomHud">
+    <span class="hud-icon" id="hudIcon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
+    </span>
     <span id="bloomText">BLOOM: 0%</span>
     <div class="bloom-mini-bar">
       <div class="bloom-mini-fill" id="bloomMiniFill"></div>
@@ -432,23 +713,90 @@
     <div class="hand-cam-label" id="handStatus">Detecting...</div>
   </div>
 
-  <!-- Subtle Discoverable Gesture Hint (shown when Hand Cam is activated) -->
-  <div class="gesture-hint hidden" id="gestureHint">Pinch or Drag to Bloom • Hand Cam for Air Gestures</div>
+  <!-- Subtle Discoverable Gesture Hint (shown when Hand Control is activated) -->
+  <div class="gesture-hint hidden" id="gestureHint">Pinch or Drag to Bloom • Hand Control for Air Gestures</div>
 
-  <!-- Minimal Transport Controls: Restart, 1.0x, Hand Cam, Mode Switch -->
+  <!-- Apple-Style Glassmorphism Control Bar: Persistent Scene Switcher + Action Controls -->
   <div class="controls-pill" id="controlsPill">
-    <button class="ctrl-btn" id="restartBtn" title="Restart Animation">Restart</button>
-    <button class="ctrl-btn" id="speedBtn" title="Playback Speed">1.0x</button>
-    <button class="ctrl-btn" id="handCamBtn" title="Control Bloom with Camera Hand Gestures">Hand Cam</button>
-    <button class="ctrl-btn" id="modeBtn" title="Switch Flower Mode" aria-label="Switch to rose animation"
-      style="display:none;">Rose</button>
-    <button class="ctrl-btn" id="soundBtn" title="Toggle Audio" aria-label="Toggle audio" aria-pressed="false">Sound</button>
+    <div class="scene-switcher" id="sceneSwitcher" role="tablist" aria-label="Scene Switcher">
+      <div class="scene-indicator" id="sceneIndicator" aria-hidden="true"></div>
+      <button class="scene-btn" type="button" data-mode="rose" role="tab" aria-selected="false">Rose</button>
+      <button class="scene-btn" type="button" data-mode="tulip" role="tab" aria-selected="true">Tulip</button>
+      <button class="scene-btn" type="button" data-mode="moon" role="tab" aria-selected="false">Moon</button>
+    </div>
+    <div class="dock-divider" aria-hidden="true"></div>
+    <div class="action-controls">
+      <button class="ctrl-btn" id="restartBtn" type="button" title="Restart Animation" aria-label="Restart">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span class="btn-label">Restart</span>
+      </button>
+      <button class="ctrl-btn" id="speedBtn" type="button" title="Playback Speed" aria-label="Playback Speed">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span id="speedLabel">1.0x</span>
+      </button>
+      <button class="ctrl-btn" id="handCamBtn" type="button" title="Toggle Hand Control" aria-label="Hand Control">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v0"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+        <span class="btn-label" id="handCamLabel">Hand Control OFF</span>
+      </button>
+      <button class="ctrl-btn" id="soundBtn" type="button" title="Toggle Audio" aria-label="Toggle audio" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <span class="btn-label" id="soundLabel">Sound</span>
+      </button>
+    </div>
   </div>
 
   <!-- Error Toast -->
   <div class="error-toast" id="errorToast" role="alert">
     <span class="toast-msg"></span>
     <button class="ctrl-btn toast-retry" type="button">Retry</button>
+  </div>
+
+  <!-- Moon Hand Control Guide Modal -->
+  <div class="guide-backdrop" id="moonGuideModal" role="dialog" aria-modal="true" aria-labelledby="moonGuideTitle">
+    <div class="guide-modal">
+      <div class="guide-header">
+        <div class="guide-title" id="moonGuideTitle">Moon Hand Control</div>
+        <div class="guide-sub">Use simple hand gestures in front of your camera</div>
+      </div>
+      <div class="guide-steps">
+        <div class="guide-row">
+          <div class="guide-graphic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 11V8a2 2 0 0 1 4 0v2"/><path d="M11 10V7a2 2 0 0 1 4 0v3"/><path d="M15 10V8a2 2 0 0 1 4 0v5a6 6 0 0 1-6 6h-2a5 5 0 0 1-5-5v-3a2 2 0 0 1 4 0"/>
+              <path d="M3 5l-2 2 2 2"/><path d="M21 5l2 2-2 2"/>
+            </svg>
+          </div>
+          <div class="guide-text">
+            <strong>1. Close Fist &amp; Move</strong>
+            <span>Grab &amp; move left/right/up/down to spin 360°</span>
+          </div>
+        </div>
+        <div class="guide-row">
+          <div class="guide-graphic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+            </svg>
+          </div>
+          <div class="guide-text">
+            <strong>2. Open Hand to Release</strong>
+            <span>Moon glides smoothly while you re-center your hand</span>
+          </div>
+        </div>
+        <div class="guide-row">
+          <div class="guide-graphic" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="9" r="2.2"/><circle cx="16" cy="9" r="2.2"/>
+              <path d="M10.5 9h3"/><path d="M5 17l4-4"/><path d="M19 17l-4-4"/>
+            </svg>
+          </div>
+          <div class="guide-text">
+            <strong>3. Pinch Fingers</strong>
+            <span>Move thumb &amp; index apart or together to zoom 1.0x–2.4x</span>
+          </div>
+        </div>
+      </div>
+      <button class="guide-proceed" id="moonGuideProceed" type="button">Proceed</button>
+    </div>
   </div>
 
   <!-- Interactive Progress Bar Line at Bottom -->

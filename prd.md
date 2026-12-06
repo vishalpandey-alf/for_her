@@ -17,11 +17,11 @@ The **Blue Tulip 3D Botanical Animation** project is a hybrid computational grap
    - Models 18 flower heads (15 open layered blooms + 3 closed 6-tepal imbricate buds) with explicit receptacle `R` and axis `A` attachment planning and camera-facing hero flower (`dir=[0.08, 0.22, 0.97]`, scale `1.28`).
    - Anatomically layered flowers: 9 tepals per open flower (3 outer + 3 inner + 3 smaller ruffled petaloids) pre-solved at $K=14$ opening poses (`P_states`) for length-preserving unfolding without vertex-lerp shrinkage, 6 golden bilobed anthers with orange-gold pollen beads, golden filaments, and central slimmer 3-lobed pistil (`#CFE8C8`).
    - Two-sided sapphire pigment (`tepal_colors()`: royal/cobalt body, azure/cyan ridges, indigo folds, pale translucent rim, fine striations, warm basal glow on inner side) with azure-leaning `PETAL_SSS_TINT`, 0.55px quad seam expansion, growth wavefront glow, soft cast bouquet shadow, golden pollen shimmer, and subtle highlight bloom.
-2. **Interactive Zero-Lag Web Showcase (`Flask / Three.js r183 / GLSL / MediaPipe / GSAP`)**:
-   - Fullscreen responsive viewport with multi-aspect switching (`tulip_landscape.mp4` for PC/desktop, `tulip_portrait.mp4` for mobile/portrait).
-   - Keyframe-dense all-intra H.264 video rendering (`-g 1 -bf 0`) enabling frame-accurate scrubbing without browser decoding stutter.
-   - Dual-mode gesture control: Touch/pointer pinch & drag + real-time AI camera hand tracking (`MediaPipe Hands`) smoothed via **One Euro Filter** and damped spring physics.
-   - Real-time 3D HDR WebGL compositor with blue-hue isolation, `UnrealBloomPass`, double-helix sapphire/gold stardust spiral, soft Fresnel volumetric ribbons, GLSL tepal breeze deformation, and living post-bloom background aurora gradients.
+2. **Interactive Zero-Lag Web Showcase (`WebGL Quad / WebP Frame Packs / MediaPipe Worker`)**:
+   - Fullscreen responsive viewport with multi-aspect switching (`landscape` vs `portrait`) and quality tiers (`sd`: 960px q74, `hd`: 1920px q92 native) via `scripts/build_frames.py`, plus adaptive mid-session `hd` -> `sd` fallback when `decode-miss > 3%` for 2s.
+   - Concatenated WebP `.pack` files with byte-offset index (`build/frames_index.json`), streamed via HTTP Range requests and decoded on demand into a windowed `ImageBitmap` cache (`src/framepack.js`).
+   - Multi-flower mode support (`tulip` and `rose`) with 280 ms shader cross-fade, looped background audio, and endless tail-loop playback (`LOOP_START = 3.0s`).
+   - Dual-mode gesture control: Touch/pointer pinch & drag + off-main-thread Web Worker `HandLandmarker` (`src/hand.worker.js`, legacy `hands.js` fallback) with 3s min/max calibration, confidence gating, 1.5% dead zone, 50ms velocity prediction, 300ms dropout hold, **One Euro Filter** (`BLOOM_FILTER = [2.6, 0.25, 1.0]`), damped spring physics (`SPRING_K = 240`, `SPRING_C = 28`, `HAND_MAX_SPEED = 6`), and alive full-bloom transition into `INTRO` -> `LOOP`.
 
 ---
 
@@ -29,32 +29,21 @@ The **Blue Tulip 3D Botanical Animation** project is a hybrid computational grap
 
 ```mermaid
 graph TD
-    subgraph Python Backend & Render Pipeline
-        A[generate_tulip_animation.py] -->|Math & Spline Geometry| B[3D Botanical Mesh Generator]
-        B -->|Phong + Azure SSS Shading| C[OpenCV Software Renderer]
-        C -->|Raw RGB Frames| D[FFmpeg x264 Intra-Frame Encoder]
-        D -->|900 I-frames -g 1 -bf 0| E1[tulip_landscape.mp4 1920x1080]
-        D -->|900 I-frames -g 1 -bf 0| E2[tulip_portrait.mp4 1080x1920]
-        F[server.py Flask] -->|Range Header Video Streaming| E1
-        F -->|Range Header Video Streaming| E2
-        F -->|Dynamic Viewport Template| G[templates/index.html]
+    subgraph Python Backend & Frame-Pack Pipeline
+        A[generate_tulip_animation.py / generate_rose_animation] -->|Math & Spline Geometry| B[3D Botanical Mesh Generator]
+        B -->|OpenCV + FFmpeg| C[All-Intra Master & Tail MP4s]
+        C -->|scripts/build_frames.py| D[WebP .pack files + build/frames_index.json]
+        E[scripts/export_site.py] -->|Frozen-Flask + Vite dist| F[Static site/ Output]
     end
 
     subgraph Client-Side Interactive Engine
-        G --> H[Video Viewport Manager]
-        H -->|Aspect Check| I{Viewport Orientation}
-        I -->|Landscape| E1
-        I -->|Portrait| E2
-        G --> J[Gesture Input Subsystem]
-        J -->|Touch Pinch / Drag / Wheel| K[Signal Filter & Spring Physics]
-        J -->|MediaPipe Hands Webcam| L[One Euro Filter + Adaptive Scale]
-        L --> K
-        K -->|currentTime Scrub| H
-        K -->|Pose & Tilt Uniforms| M[Three.js HDR Compositor]
-        M --> N[UnrealBloomPass Post-Processing]
-        M --> O[GLSL Tepal Wind & Radiance Shader]
-        M --> P[3D Double-Helix Stardust & Ribbons]
-        M --> Q[Living Post-Bloom State Machine]
+        F --> G[src/main.js WebGL Quad Player]
+        G -->|Aspect & Tier Selection| H[src/framepack.js Deck & Clip]
+        H -->|HTTP Range + ImageBitmap Cache| I[WebGL Texture Quad]
+        G -->|Touch Pinch / Drag / Wheel / Keys| J[Scrub & Transport State Machine]
+        G -->|MediaPipe Hands Webcam| K[One Euro Filter + Spring Physics]
+        K --> J
+        J --> I
     end
 ```
 
@@ -93,28 +82,25 @@ graph TD
     - Arguments: `-c:v libx264 -preset medium -pix_fmt yuv420p -crf 18 -g 1 -bf 0 -movflags +faststart`.
     - 900 all-intra frames (I-frames) for zero-latency seeking in both orientations.
 
-### 3.2 Streaming Web Server (`server.py`)
+### 3.2 Frame-Pack Builder & Static Export (`scripts/build_frames.py`, `scripts/export_site.py`, `server.py`)
 
-- **File Path:** [server.py](file:///d:/flower2_python-main/server.py)
-- **Framework:** Python Flask.
-- **Endpoints:**
-  - `GET /`: Renders `templates/index.html` with cache-control headers (`no-cache, no-store, must-revalidate`).
-  - `GET /video`: Responsive video stream.
-  - `GET /video/landscape`: Serves [tulip_landscape.mp4](file:///d:/flower2_python-main/tulip_landscape.mp4) with HTTP 206 Partial Content range support.
-  - `GET /video/portrait`: Serves [tulip_portrait.mp4](file:///d:/flower2_python-main/tulip_portrait.mp4) with HTTP 206 Partial Content range support.
-  - `GET /preview/<filename>`: Serves keyframe image previews.
+- **Frame-Pack Builder:** [scripts/build_frames.py](file:///d:/flower2_python-main/scripts/build_frames.py) reads `{mode}_{aspect}.mp4` and `{mode}_tail_{aspect}.mp4` (with `rose_landscape_preview.mp4` fallback), encodes WebP frames at `sd` (`960px`, quality `74`) and `hd` (`1920px`, quality `92`), writes content-hashed `.pack` files to `site/media/frames/<mode>/`, and writes byte offsets to `build/frames_index.json`.
+- **Static Exporter:** [scripts/export_site.py](file:///d:/flower2_python-main/scripts/export_site.py) freezes `templates/index.html` and `/data/*.json` via Frozen-Flask, copies Vite output (`static/dist/`) and vendored MediaPipe assets (`static/vendor/`), and preserves `site/media/`.
+- **Flask Local Server:** [server.py](file:///d:/flower2_python-main/server.py) serves templates, `/data/modes.json`, `/data/manifest/<mode>.json`, audio, and legacy MP4 range routes.
 
-### 3.3 Interactive Client Engine (`templates/index.html`)
+### 3.3 Interactive Client Engine (`src/main.js`, `src/hand.worker.js`, `src/framepack.js`, `templates/index.html`)
 
-- **File Path:** [templates/index.html](file:///d:/flower2_python-main/templates/index.html)
-- **Signal Filtering & Gesture Physics:**
-  - One Euro Filter (`minCutoff = 1.15 Hz`, `beta = 0.085`, `dCutoff = 1.0 Hz`).
-  - Damped spring physics ($k = 110, d = 19$).
-  - Chromium seek queue protection (`scheduleSeek`).
-- **WebGL2 HDR Compositor & Visual Effects:**
-  - `HalfFloatType` render targets with `UnrealBloomPass` (strength 0.88, radius 0.55, threshold 0.78).
-  - Background GLSL shader: Blue-hue isolation gated with saturation ($\ge 0.26$) and luma ($\ge 0.08$).
-  - 3D Double-Helix Stardust (860 particles) + Volumetric Fresnel Ribbons + 3D Floating Blue Tulip Tepals.
+- **File Paths:** [src/main.js](file:///d:/flower2_python-main/src/main.js), [src/hand.worker.js](file:///d:/flower2_python-main/src/hand.worker.js), [src/framepack.js](file:///d:/flower2_python-main/src/framepack.js), [templates/index.html](file:///d:/flower2_python-main/templates/index.html).
+- **Frame Streaming & Cache (`src/framepack.js`):**
+  - `Clip` fetches `.pack` files incrementally (with HTTP `Range` resume), tracks complete frame boundaries (`avail`), and decodes frames via `createImageBitmap` (`MAX_INFLIGHT = 3`) into a memory-bounded LRU/distance cache (`140 MB` default, `90 MB` on `<= 2 GB` devices).
+  - `Deck` coordinates sequential download of `intro` and `tail` clips so bandwidth is not split.
+- **WebGL Quad Renderer (`src/main.js`):**
+  - Single WebGL shader quad (`desynchronized: true`, DPR capped at `2.5`, uniforms `uMix`, `uZoomA`, `uZoomB`, `uImg`/`uA`/`uB`) drawing decoded `ImageBitmap` textures with cover-crop aspect math and 280 ms mode cross-fades.
+  - Adaptive quality: downgrades `hd` -> `sd` mid-session if `decode-miss > 3%` for 2s.
+  - Telemetry overlay via `?debug=1` (`tier`, `phase`, `tick fps`, `slow(>25ms)`, `decode-miss %`, `hand Hz`, `inf ms`, `stride`, `cache`, `dl`).
+- **Off-Main-Thread Hand Tracking & Signal Pipeline (`src/hand.worker.js`, `src/main.js`):**
+  - `HandLandmarker` (`@mediapipe/tasks-vision`, `VIDEO` mode, GPU with CPU fallback) runs in Web Worker on transferred `ImageBitmap` frames (1-frame-in-flight backpressure); falls back to legacy `hands.js` if worker/WASM fails.
+  - Signal quality: confidence gating (`>= 0.55`), 3-second min/max calibration, `OneEuroFilter` (`BLOOM_FILTER = [2.6, 0.25, 1.0]`), `1.5%` dead zone, `50 ms` velocity prediction, `300 ms` dropout hold + ease, damped spring (`SPRING_K = 240`, `SPRING_C = 28`), `HAND_MAX_SPEED = 6`, 15 Hz PiP redraw throttle, and full-bloom transition (`>= 0.93`) into live `INTRO` -> `LOOP`.
 
 ---
 
@@ -122,17 +108,29 @@ graph TD
 
 ```text
 d:\flower2_python-main\
-├── generate_tulip_animation.py    # Procedural 3D botanical animation engine & CLI (v2.4.0)
-├── generate_tulip_animation_v23_backup.py
+├── generate_tulip_animation.py    # Procedural 3D tulip animation engine & CLI
+├── generate_rose_animation (1).py # Procedural 3D rose animation engine & CLI
+├── scripts/
+│   ├── build_frames.py            # MP4 -> WebP .pack builder + build/frames_index.json
+│   ├── build_media.py             # Legacy MP4 delivery transcoder + audio packaging
+│   └── export_site.py             # Frozen-Flask static exporter to site/
+├── src/
+│   ├── main.js                    # WebGL quad player, state machine, signal pipeline, ?debug=1
+│   ├── hand.worker.js             # Off-main-thread MediaPipe HandLandmarker worker
+│   └── framepack.js               # Range-streaming WebP Clip & Deck decode cache
+├── static/
+│   ├── js/                        # Mode registry, manifest loader, Toast UI
+│   └── vendor/mediapipe/          # Vendored Tasks Vision WASM + .task & legacy hands fallback
+├── templates/
+│   └── index.html                 # Single-page HTML shell
 ├── play.py                        # Desktop OpenCV video viewer
-├── server.py                      # Flask HTTP server with video range streaming
+├── server.py                      # Flask HTTP server
 ├── verify_metrics.py              # Automated connectivity, encode contract, and stability checks
-├── templates\
-│   └── index.html                 # Single-page WebGL, MediaPipe, GSAP interactive UI
-├── tulip_landscape.mp4            # 1920x1080 All-Intra H.264 video (900 I-frames, 51.7 MB)
-├── tulip_portrait.mp4             # 1080x1920 All-Intra H.264 video (900 I-frames, 81.2 MB)
 ├── requirements.txt               # Python package dependencies
+├── package.json                   # Node / Vite dependencies
+├── architecture.md                # Detailed system & runtime architecture
 ├── README.md                      # End-user documentation and setup instructions
+├── WORKFLOW.md                    # Detailed build, render, and deploy workflow
 └── prd.md                         # Project Requirements Document (this document)
 ```
 
@@ -156,18 +154,25 @@ d:\flower2_python-main\
 ```bash
 # 1. Install Dependencies
 pip install -r requirements.txt
+pip install opencv-python
+npm ci
 
-# 2. Run Automated Connectivity, Encode & Stability Checks
+# 2. Build WebP Frame Packs, Vite Bundle & Static Site
+python scripts/build_frames.py --tiers sd
+npm run build
+python scripts/export_site.py
+
+# 3. Serve Static Site (with Range support)
+npx serve site
+# Access at printed URL, e.g. http://localhost:3000/?debug=1
+
+# 4. Run Automated Connectivity, Encode & Stability Checks
 python verify_metrics.py --videos
 
-# 3. Run Interactive Web Server
-python server.py
-# Access at: http://localhost:5000
-
-# 4. Render New Full Animation Sequence (Landscape & Portrait)
+# 5. Render New Full Animation Sequence (Landscape & Portrait)
 python generate_tulip_animation.py --aspect landscape --out tulip_landscape.mp4
 python generate_tulip_animation.py --aspect portrait --out tulip_portrait.mp4
 
-# 5. Export Keyframe Preview PNGs
+# 6. Export Keyframe Preview PNGs
 python generate_tulip_animation.py --preview
 ```

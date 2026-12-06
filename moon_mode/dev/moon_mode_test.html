@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>MoonMode lifecycle</title>
+<style>html,body{margin:0;height:100%;background:#000}#stage{position:fixed;inset:0}</style></head>
+<body><div id="stage"></div>
+<script type="module">
+import { MoonMode } from '../src/modes/moon/MoonMode.js';
+window.__errors = [];
+addEventListener('error', e => window.__errors.push(String(e.message)));
+addEventListener('unhandledrejection', e => window.__errors.push(String(e.reason)));
+const m = new MoonMode({ container: document.getElementById('stage'), indexUrl: '/build/moon_index.json', fadeMs: 50 });
+window.__m = m;
+window.__ready = true;
+</script></body></html>

@@ -27,7 +27,7 @@ app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 
-ALLOWED_MODES = ("tulip", "rose")
+ALLOWED_MODES = ("tulip", "rose", "moon")
 ALLOWED_ASPECTS = ("landscape", "portrait")
 
 MODE_CONFIG = {
@@ -58,6 +58,11 @@ MODE_CONFIG = {
             "landscape": ("rose_tail_landscape.mp4",),
             "portrait": ("rose_tail_portrait.mp4",),
         },
+    },
+    "moon": {
+        "kind": "realtime",
+        "duration": 0.0,
+        "audio": os.path.join("audio", "idila_piano.mp3.mpeg"),
     },
 }
 
@@ -137,6 +142,8 @@ def _file_hash(root, rel_path):
 def _mode_available(mode):
     if mode == "rose" and not is_rose_enabled():
         return False
+    if mode == "moon":
+        return os.path.isfile(os.path.join(BASE_DIR, "build", "moon_index.json"))
     return all(_resolve_asset(mode, "intro", a) is not None for a in ALLOWED_ASPECTS)
 
 
@@ -166,9 +173,9 @@ def add_security_and_cache_headers(response):
             response.headers["Access-Control-Allow-Origin"] = origin
             response.headers["Vary"] = "Origin"
 
-    if request.path.startswith("/video"):
+    if request.path.startswith("/video") or request.path.startswith("/media/"):
         response.headers["Accept-Ranges"] = "bytes"
-        if request.args.get("v"):
+        if request.args.get("v") or request.path.startswith("/media/moon/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["Cache-Control"] = "public, max-age=86400"
@@ -211,9 +218,11 @@ def get_modes():
     modes = []
     for mode in ALLOWED_MODES:
         avail = _mode_available(mode)
-        has_tail = avail and all(_resolve_asset(mode, "tail", a) is not None for a in ALLOWED_ASPECTS)
+        kind = MODE_CONFIG[mode].get("kind", "framepack")
+        has_tail = avail and kind == "framepack" and all(_resolve_asset(mode, "tail", a) is not None for a in ALLOWED_ASPECTS)
         modes.append({
             "id": mode,
+            "kind": kind,
             "available": avail,
             "hasTail": has_tail,
             "duration": MODE_CONFIG[mode]["duration"],
@@ -235,6 +244,29 @@ def get_manifest(mode):
         abort(404)
     cfg = MODE_CONFIG[mode]
     base_url = get_media_base_url()
+
+    if mode == "moon":
+        idx_path = os.path.join(BASE_DIR, "build", "moon_index.json")
+        if not os.path.isfile(idx_path):
+            abort(404)
+        with open(idx_path, "r", encoding="utf-8") as f:
+            moon_idx = json.load(f)
+        audio_url = None
+        moon_media_dir = os.path.join(BASE_DIR, "site", "media", "moon")
+        if os.environ.get("USE_STATIC_MEDIA", "0") == "1" and os.path.isdir(moon_media_dir):
+            mp3s = sorted(fn for fn in os.listdir(moon_media_dir) if fn.startswith("audio.") and fn.endswith(".mp3"))
+            if mp3s:
+                audio_url = f"{base_url}/media/moon/{mp3s[-1]}"
+        if not audio_url and cfg.get("audio") and os.path.isfile(os.path.join(BASE_DIR, cfg["audio"])):
+            audio_url = f"{base_url}/audio/moon"
+        return jsonify({
+            **moon_idx,
+            "id": "moon",
+            "kind": "realtime",
+            "audio": audio_url,
+            "intro": {"duration": 0.0},
+            "indexUrl": f"{base_url}/media/moon/moon_index.json",
+        })
 
     static_idx = _load_static_media_index()
     if static_idx and mode in static_idx and os.environ.get("USE_STATIC_MEDIA", "0") == "1":
@@ -312,8 +344,23 @@ def get_mode_audio(mode):
 
 @app.route("/media/<path:filename>")
 def get_static_media(filename):
+    if filename == "moon/moon_index.json":
+        site_idx = os.path.join(BASE_DIR, "site", "media", "moon", "moon_index.json")
+        if not os.path.isfile(site_idx):
+            build_idx = os.path.join(BASE_DIR, "build", "moon_index.json")
+            if os.path.isfile(build_idx):
+                return send_from_directory(os.path.join(BASE_DIR, "build"), "moon_index.json", mimetype="application/json", conditional=True)
     media_dir = os.path.join(BASE_DIR, "site", "media")
-    mime = "audio/mpeg" if filename.endswith(".mp3") else "video/mp4"
+    ext = os.path.splitext(filename)[1].lower()
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".mp4": "video/mp4",
+        ".webp": "image/webp",
+        ".bin": "application/octet-stream",
+        ".pack": "application/octet-stream",
+        ".json": "application/json",
+    }
+    mime = mime_map.get(ext, "application/octet-stream")
     return send_from_directory(media_dir, filename, mimetype=mime, conditional=True)
 
 

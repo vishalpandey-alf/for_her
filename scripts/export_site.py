@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import sys
@@ -24,10 +25,24 @@ def url_generator():
     yield "/data/modes.json"
     yield "/data/manifest/tulip.json"
     yield "/data/manifest/rose.json"
+    yield "/data/manifest/moon.json"
 
 
 def main():
     os.makedirs(SITE_DIR, exist_ok=True)
+    # Publish hashed moon audio before freezing /data/manifest/moon.json
+    moon_audio_src = os.path.join(BASE_DIR, "audio", "idila_piano.mp3.mpeg")
+    if os.path.isfile(moon_audio_src):
+        moon_media = os.path.join(SITE_DIR, "media", "moon")
+        os.makedirs(moon_media, exist_ok=True)
+        h = hashlib.sha256(open(moon_audio_src, "rb").read()).hexdigest()[:12]
+        dst_name = f"audio.{h}.mp3"
+        for fn in os.listdir(moon_media):
+            if fn.startswith("audio.") and fn.endswith(".mp3") and fn != dst_name:
+                os.remove(os.path.join(moon_media, fn))
+        dst_path = os.path.join(moon_media, dst_name)
+        if not os.path.isfile(dst_path):
+            shutil.copy2(moon_audio_src, dst_path)
     # Preserve site/media across freeze
     freezer.freeze()
 
@@ -52,6 +67,13 @@ def main():
         src = os.path.join(BASE_DIR, fn)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(SITE_DIR, fn))
+
+    # Preserve/expose moon_index.json under site/media/moon/ if built
+    moon_idx = os.path.join(BASE_DIR, "build", "moon_index.json")
+    if os.path.isfile(moon_idx):
+        moon_media = os.path.join(SITE_DIR, "media", "moon")
+        os.makedirs(moon_media, exist_ok=True)
+        shutil.copy2(moon_idx, os.path.join(moon_media, "moon_index.json"))
 
     # Guard: fail on stray PNGs or unhashed MP4s in site/
     for root, _dirs, files in os.walk(SITE_DIR):

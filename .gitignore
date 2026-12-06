@@ -28,4 +28,7 @@ static/dist/
 *.mp4
 .env
 
+# Large NASA LROC 8k TIFF (exceeds GitHub 100 MB limit)
+moon/assets/lroc_color_16bit_srgb_8k.tif
+
 
