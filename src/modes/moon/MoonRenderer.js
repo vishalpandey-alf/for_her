@@ -45,10 +45,17 @@ export function pickTier(gl, search = '') {
   }
   const nav = typeof navigator !== 'undefined' ? navigator : {};
   const mem = nav.deviceMemory || 4;
-  const saveData = !!(nav.connection && nav.connection.saveData);
+  const conn = nav.connection;
+  const slowConn = !!(conn && (
+    conn.saveData ||
+    conn.effectiveType === 'slow-2g' ||
+    conn.effectiveType === '2g' ||
+    conn.effectiveType === '3g' ||
+    (typeof conn.downlink === 'number' && conn.downlink < 1.0)
+  ));
   const mobile = /Android|iPhone|iPad|iPod|Mobi/i.test(nav.userAgent || '') ||
     ((nav.maxTouchPoints || 0) > 1 && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-  if (saveData) return '2k';
+  if (slowConn) return '2k';
   if (mobile) return TIER_ORDER[Math.min(1, TIER_ORDER.indexOf(cap))]; // mobile default 4k
   if (cap === '8k' && mem >= 4) return '8k';
   return cap === '8k' ? '4k' : cap;
@@ -61,6 +68,7 @@ export class MoonRenderer {
     this.gl = null;
     this.ready = false;
     this.lost = false;
+    this._wasLost = false;
     this.disposed = false;
     this.tier = null;
     this.tierW = 0;
@@ -83,7 +91,7 @@ export class MoonRenderer {
     this._glow = null;
     this.onContextLost = null;
     this.onContextRestored = null;
-    this._onLost = (e) => { e.preventDefault(); this.lost = true; this.ready = false; this.onContextLost?.(); };
+    this._onLost = (e) => { e.preventDefault(); this.lost = true; this._wasLost = true; this.ready = false; this.onContextLost?.(); };
     this._onRestored = () => { this.lost = false; this.onContextRestored?.(); };
     canvas.addEventListener('webglcontextlost', this._onLost, false);
     canvas.addEventListener('webglcontextrestored', this._onRestored, false);
@@ -139,7 +147,7 @@ export class MoonRenderer {
     this.canvas.removeEventListener('webglcontextlost', this._onLost);
     this.canvas.removeEventListener('webglcontextrestored', this._onRestored);
     const gl = this.gl;
-    if (gl && !gl.isContextLost()) {
+    if (gl && !gl.isContextLost() && !this._wasLost) {
       for (const t of Object.values(this._tex)) if (t) gl.deleteTexture(t);
       if (this._sceneTex) gl.deleteTexture(this._sceneTex);
       if (this._fbo) gl.deleteFramebuffer(this._fbo);

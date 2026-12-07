@@ -18,10 +18,20 @@ previews/
 Screen Recording *.mp4
 test.mp4
 scratch/
+debug.log
+playwright-report/
+test-results/
+qa_out/
 
 # Build, Vite, Netlify static export & media
-build/
-site/
+build/*
+!build/frames_index.json
+!build/media_index.json
+!build/moon_index.json
+site/*
+!site/media/
+site/media/*
+!site/media/moon/
 node_modules/
 static/dist/
 *_frames_*/

@@ -144,6 +144,10 @@ def _mode_available(mode):
         return False
     if mode == "moon":
         return os.path.isfile(os.path.join(BASE_DIR, "build", "moon_index.json"))
+    if os.environ.get("USE_STATIC_MEDIA", "0") == "1":
+        static_idx = _load_static_media_index()
+        if static_idx and mode in static_idx and static_idx[mode].get("intro"):
+            return True
     return all(_resolve_asset(mode, "intro", a) is not None for a in ALLOWED_ASPECTS)
 
 
@@ -216,10 +220,14 @@ def _load_static_media_index():
 @app.route("/api/modes")
 def get_modes():
     modes = []
+    static_idx = _load_static_media_index() if os.environ.get("USE_STATIC_MEDIA", "0") == "1" else None
     for mode in ALLOWED_MODES:
         avail = _mode_available(mode)
         kind = MODE_CONFIG[mode].get("kind", "framepack")
-        has_tail = avail and kind == "framepack" and all(_resolve_asset(mode, "tail", a) is not None for a in ALLOWED_ASPECTS)
+        if avail and kind == "framepack" and static_idx and mode in static_idx:
+            has_tail = bool(static_idx[mode].get("tail"))
+        else:
+            has_tail = avail and kind == "framepack" and all(_resolve_asset(mode, "tail", a) is not None for a in ALLOWED_ASPECTS)
         modes.append({
             "id": mode,
             "kind": kind,

@@ -62,11 +62,40 @@ def main():
             shutil.rmtree(dst_vendor)
         shutil.copytree(src_vendor, dst_vendor)
 
-    # Copy Netlify _headers and _redirects
+    # Copy Netlify _headers (inject MEDIA_BASE_URL origin into CSP if set) and _redirects
+    media_base = os.environ.get("MEDIA_BASE_URL", "").strip()
+    media_origin = ""
+    if media_base:
+        from urllib.parse import urlparse
+        p = urlparse(media_base)
+        if p.scheme and p.netloc:
+            media_origin = f"{p.scheme}://{p.netloc}"
+
     for fn in ("_headers", "_redirects"):
         src = os.path.join(BASE_DIR, fn)
         if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(SITE_DIR, fn))
+            dst = os.path.join(SITE_DIR, fn)
+            if fn == "_headers" and media_origin:
+                txt = open(src, "r", encoding="utf-8").read()
+                for directive in ("img-src 'self'", "media-src 'self'", "connect-src 'self'"):
+                    txt = txt.replace(directive, f"{directive} {media_origin}")
+                with open(dst, "w", encoding="utf-8") as f:
+                    f.write(txt)
+            else:
+                shutil.copy2(src, dst)
+
+    # Write clean 404.html for Netlify unknown paths
+    with open(os.path.join(SITE_DIR, "404.html"), "w", encoding="utf-8") as f:
+        f.write(
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>404 · Not Found</title>'
+            '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;'
+            'background:#07070b;color:#f5f5f7;font-family:system-ui,sans-serif;text-align:center}'
+            'a{color:#f8a5c2;text-decoration:none}</style></head>'
+            '<body><main><h1>404</h1><p>Page not found.</p>'
+            '<p><a href="/">Return to Endless Bloom</a></p></main></body></html>\n'
+        )
 
     # Preserve/expose moon_index.json under site/media/moon/ if built
     moon_idx = os.path.join(BASE_DIR, "build", "moon_index.json")

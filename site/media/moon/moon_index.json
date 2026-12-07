@@ -1,0 +1,62 @@
+{
+  "placeholder": false,
+  "slopeMax": 0.5,
+  "lonOffsetDeg": 0.0,
+  "credit": "Moon data: NASA/GSFC/Scientific Visualization Studio and the LRO LROC/LOLA teams (public domain). Stars: ESA Hipparcos.",
+  "tiers": {
+    "2k": {
+      "width": 2048,
+      "height": 1024,
+      "color": {
+        "url": "/media/moon/color_2k.7d2dfd0b3e07.webp",
+        "bytes": 362914
+      },
+      "slopeX": {
+        "url": "/media/moon/slopex_2k.eeae6389c009.webp",
+        "bytes": 640470
+      },
+      "slopeY": {
+        "url": "/media/moon/slopey_2k.056a1bea5ac9.webp",
+        "bytes": 498430
+      }
+    },
+    "4k": {
+      "width": 4096,
+      "height": 2048,
+      "color": {
+        "url": "/media/moon/color_4k.84c2f71eb239.webp",
+        "bytes": 1451896
+      },
+      "slopeX": {
+        "url": "/media/moon/slopex_4k.17a5a42990a1.webp",
+        "bytes": 2343312
+      },
+      "slopeY": {
+        "url": "/media/moon/slopey_4k.1dd42e5fe3f9.webp",
+        "bytes": 1782178
+      }
+    },
+    "8k": {
+      "width": 8192,
+      "height": 4096,
+      "color": {
+        "url": "/media/moon/color_8k.22fc48459227.webp",
+        "bytes": 4551632
+      },
+      "slopeX": {
+        "url": "/media/moon/slopex_8k.a1d148340fbc.webp",
+        "bytes": 8187954
+      },
+      "slopeY": {
+        "url": "/media/moon/slopey_8k.bf998200b2a1.webp",
+        "bytes": 6056272
+      }
+    }
+  },
+  "stars": {
+    "url": "/media/moon/stars.929daacee60e.bin",
+    "bytes": 107912,
+    "count": 8992
+  },
+  "version": "e15de76624c2"
+}

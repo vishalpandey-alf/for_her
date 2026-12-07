@@ -91,10 +91,15 @@ function makeDeck(mode, aspect) {
   if (!m) return null;
   const set = m[TIER] || m.hd || m.sd;
   if (!set || !set.intro) return null;
-  const opts = { baseUrl: MEDIA_BASE_URL, cacheBytes: CACHE_BYTES, onError: (e) => toast.show('Download failed (' + e.message + ')', () => { toast.hide(); retryDownloads(); }) };
+  const opts = { baseUrl: MEDIA_BASE_URL, cacheBytes: CACHE_BYTES, onError: (e) => toast.show('Download failed (' + e.message + ')', () => { toast.hide(); retryDownloads(mode); }) };
   return new Deck(mode, aspect, set, FPS, zoomFor(mode, aspect), opts);
 }
-function retryDownloads() { // rebuild the current deck (keeps time)
+function retryDownloads(failedMode) { // rebuild the current deck or retry failed mode switch
+  if (failedMode && failedMode !== S.mode) {
+    if (S.phase === 'SWITCHING' && S.sw) { S.sw.deck.dispose(); S.sw = null; S.phase = 'INTRO'; setSwitcherBusy(false); }
+    switchMode(failedMode);
+    return;
+  }
   const old = S.deck; if (!old) return;
   const d = makeDeck(S.mode, S.aspect); if (!d) return;
   d.start(S.phase === 'LOOP'); S.deck = d; old.dispose();
@@ -268,7 +273,7 @@ function applyModeUI(mode) {
   document.title = cfg.title;
   modeCfg = cfg; bloomStart = cfg.bloomStartSec; bloomEnd = cfg.bloomEndSec;
   document.body.classList.toggle('theme-dark', isRealtime(mode));
-  if (progressTrack) progressTrack.style.display = isRealtime(mode) ? 'none' : 'block';
+  if (progressTrack) progressTrack.style.display = 'block';
   sceneBtns.forEach((b) => {
     const m = b.dataset.mode;
     const active = m === mode;
@@ -985,7 +990,7 @@ async function startHandTracking() {
       usedWorker = true;
     } catch (wErr) {
       console.warn('Hand worker unavailable, falling back to legacy hands.js:', wErr);
-      await loadScriptWithFallback('/static/vendor/mediapipe/hands/hands.js', 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+      await loadScriptWithFallback('/static/vendor/mediapipe/hands/hands.js', '/static/vendor/mediapipe/hands/hands.js');
       if (!hand.mp) {
         hand.mp = new window.Hands({ locateFile: (f) => `/static/vendor/mediapipe/hands/${f}` });
         hand.mp.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.58, minTrackingConfidence: 0.58 });
@@ -1025,7 +1030,8 @@ async function startHandTracking() {
     handCamPip.classList.add('active'); gestureHint.classList.remove('hidden');
     setTimeout(() => gestureHint.classList.add('hidden'), 5000);
   } catch (err) {
-    console.error(err);
+    if (err && (err.name === 'NotAllowedError' || err.name === 'NotFoundError')) console.warn(err);
+    else console.error(err);
     hand.active = false;
     if (handCamLabel) handCamLabel.textContent = 'Hand Control OFF';
     handCamBtn.disabled = false;

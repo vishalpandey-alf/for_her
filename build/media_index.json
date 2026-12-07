@@ -1,0 +1,26 @@
+{
+  "tulip": {
+    "intro": {
+      "landscape": "/media/tulip/intro_landscape.0e2cbe0dc064.mp4",
+      "portrait": "/media/tulip/intro_portrait.e53e8b806aec.mp4"
+    },
+    "tail": {
+      "landscape": "/media/tulip/tail_landscape.89b3a6c6d657.mp4",
+      "portrait": "/media/tulip/tail_portrait.1becd901f3de.mp4"
+    },
+    "audio": "/media/tulip/audio.c33589d42cc5.mp3",
+    "version": "b3f3855d8d5e"
+  },
+  "rose": {
+    "intro": {
+      "landscape": "/media/rose/intro_landscape.2582e38370fa.mp4",
+      "portrait": "/media/rose/intro_portrait.3c25028ee137.mp4"
+    },
+    "tail": {
+      "landscape": "/media/rose/tail_landscape.a735c2775724.mp4",
+      "portrait": "/media/rose/tail_portrait.593ba0cb6b8e.mp4"
+    },
+    "audio": "/media/rose/audio.87775677a665.mp3",
+    "version": "2366b02f364c"
+  }
+}

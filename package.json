@@ -8,6 +8,7 @@
     "dev": "vite"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "vite": "^6.0.0"
   },
   "dependencies": {
