@@ -20,8 +20,8 @@ The **Blue Tulip 3D Botanical Animation** project is a hybrid computational grap
 2. **Interactive Zero-Lag Web Showcase (`WebGL Quad / WebP Frame Packs / MediaPipe Worker`)**:
    - Fullscreen responsive viewport with multi-aspect switching (`landscape` vs `portrait`) and quality tiers (`sd`: 960px q74, `hd`: 1920px q92 native) via `scripts/build_frames.py`, plus adaptive mid-session `hd` -> `sd` fallback when `decode-miss > 3%` for 2s.
    - Concatenated WebP `.pack` files with byte-offset index (`build/frames_index.json`), streamed via HTTP Range requests and decoded on demand into a windowed `ImageBitmap` cache (`src/framepack.js`).
-   - Multi-flower mode support (`tulip` and `rose`) with 280 ms shader cross-fade, looped background audio, and endless tail-loop playback (`LOOP_START = 3.0s`).
-   - Dual-mode gesture control: Touch/pointer pinch & drag + off-main-thread Web Worker `HandLandmarker` (`src/hand.worker.js`, legacy `hands.js` fallback) with 3s min/max calibration, confidence gating, 1.5% dead zone, 50ms velocity prediction, 300ms dropout hold, **One Euro Filter** (`BLOOM_FILTER = [2.6, 0.25, 1.0]`), damped spring physics (`SPRING_K = 240`, `SPRING_C = 28`, `HAND_MAX_SPEED = 6`), and alive full-bloom transition into `INTRO` -> `LOOP`.
+   - Multi-mode support (`tulip`, `rose`, and real-time WebGL2 `moon`) with 280 ms cross-fade, looped background audio (enabled by default unless muted), and endless tail-loop playback (`LOOP_START = 3.0s`).
+   - Dual-mode gesture control: Touch/pointer pinch & drag + off-main-thread Web Worker `HandLandmarker` (`src/hand.worker.js`, legacy `hands.js` fallback) with 3s min/max calibration, confidence gating, 1.5% dead zone, 50ms velocity prediction, 300ms dropout hold, **One Euro Filter** (`BLOOM_FILTER = [2.6, 0.25, 1.0]`), damped spring physics (`SPRING_K = 240`, `SPRING_C = 28`, `HAND_MAX_SPEED = 6`), alive full-bloom transition into `INTRO` -> `LOOP`, and Moon mode Safe Inner Edge Ring 360° spin + relative pinch-to-zoom.
 
 ---
 

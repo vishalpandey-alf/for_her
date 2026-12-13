@@ -1,6 +1,6 @@
-# Endless Bloom — 3D Botanical Animation (Tulip & Rose)
+# Endless Bloom — 3D Botanical & Lunar Observation App
 
-Procedural 3D botanical animation system (`Python / NumPy / OpenCV / FFmpeg`) paired with an interactive WebP frame-pack WebGL player (`src/main.js` + `src/framepack.js`) featuring touch/mouse scrubbing, looped audio, mode switching (`tulip` / `rose`), and MediaPipe Hand Cam control.
+Procedural 3D botanical animation system (`Python / NumPy / OpenCV / FFmpeg`) paired with an interactive WebP frame-pack WebGL player (`src/main.js` + `src/framepack.js`) and real-time WebGL2 Moon mode (`src/modes/moon/`), featuring touch/mouse scrubbing, looped audio, mode switching (`tulip` / `rose` / `moon`), and MediaPipe Hand Cam control.
 
 ## Project Structure
 
@@ -15,7 +15,11 @@ flower2_python-main/
 ├── src/
 │   ├── main.js                       # WebGL quad player, state machine, signal pipeline, ?debug=1 HUD
 │   ├── hand.worker.js                # Off-main-thread MediaPipe Tasks Vision HandLandmarker worker
-│   └── framepack.js                  # Range-streaming WebP Clip & Deck decode cache
+│   ├── framepack.js                  # Range-streaming WebP Clip & Deck decode cache
+│   └── modes/moon/                   # Real-time WebGL2 Moon renderer, controller & shaders
+├── tests/
+│   ├── moon_controller.test.mjs      # Unit tests for MoonController (15 tests)
+│   └── e2e/                          # Playwright E2E suite against exported site/
 ├── static/
 │   ├── js/modes/                     # Mode registry & manifest loader
 │   ├── js/ui/                        # Toast UI
@@ -102,5 +106,10 @@ python verify_metrics.py --videos
 ### 4. Moon Mode (Real-Time WebGL2)
 
 - **Cycle**: `tulip` → `rose` → `moon` → `tulip`
+- **Hand Control**:
+  - **Close Fist & Move**: 1:1 360° trackball rotation inside the center safe zone (`0.28–0.72` X/Y); holding a fist in the **Safe Inner Edge Ring** (`< 0.28` or `> 0.72`, peaking by `0.14` / `0.86` inside webcam FOV) drives continuous 360° spin on sides, top, bottom, and corners with PiP edge glow feedback.
+  - **Open Hand to Release**: Smooth 2D trackball inertia (`260 ms` cooldown prevents accidental zoom).
+  - **Pinch Fingers**: Relative pinch-to-zoom (`1.0x–2.4x`) with `0.035` deadzone and floor/ceiling ratchet.
+- **Audio**: Looped per-mode background music (`tulip`, `rose`, `moon`) is enabled by default unless muted via the **Sound** button.
 - **Assets**: `python scripts/build_moon_assets.py --assets moon/assets` (procedural star field fallback when `stars.csv` is absent)
 - **Credits**: Moon colour and elevation data courtesy of NASA/GSFC Scientific Visualization Studio and the LRO LROC/LOLA teams (public domain).

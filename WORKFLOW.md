@@ -781,8 +781,8 @@ flowchart LR
 | Progress bar click | Seeks to bar position |
 | Space / `R` | Restarts animation (`restartAnimation()`) |
 | `1` / `2` | Selects speed `1.0x` or `2.0x` (button cycles `0.5x`, `1.0x`, `1.5x`, `2.0x`) |
-| Hand Cam | Off-main-thread Web Worker `HandLandmarker` (`src/hand.worker.js`, legacy `hands.js` fallback), 3s calibration, 1.5% dead zone, 50ms prediction, 300ms dropout hold, `OneEuroFilter`, damped spring (`SPRING_K`, `SPRING_C`), and alive full-bloom transition into `INTRO` -> `LOOP` |
-| Mode button | Starts 280 ms cross-fade and loads the other mode |
+| Hand Cam | Off-main-thread Web Worker `HandLandmarker` (`src/hand.worker.js`, legacy `hands.js` fallback), 3s calibration, 1.5% dead zone, 50ms prediction, 300ms dropout hold, `OneEuroFilter`, damped spring (`SPRING_K`, `SPRING_C`), alive full-bloom transition into `INTRO` -> `LOOP`, and Moon mode Safe Inner Edge Ring 360° spin + relative pinch-to-zoom |
+| Mode button | Switches across `tulip` → `rose` → `moon` → `tulip` (280 ms cross-fade between Tulip and Rose) |
 
 ### 280 ms mode switch
 

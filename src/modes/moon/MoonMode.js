@@ -95,7 +95,7 @@ export class MoonMode {
       const r = this.renderer;
       if (!r) return;
       r.update(Math.min(dt, 0.1));
-      r.setYaw(this.ctl.yaw); r.setPitch(this.ctl.pitch); r.setZoom(this.ctl.zoom);
+      r.setQuat(this.ctl.quat); r.setZoom(this.ctl.zoom);
       r.render();
     };
     this._raf = requestAnimationFrame(tick);
@@ -118,7 +118,7 @@ export class MoonMode {
   setSpeed(m) { this.ctl.setSpeed(m); }
   restart() { this.ctl.restart(); this.renderer?.restartReveal(); }
   handBegin() { this.ctl.handBegin(); }
-  handUpdate(x, pinch01, rollRad = null, y = null) { this.ctl.handUpdate(x, pinch01, rollRad, y); }
+  handUpdate(x, pinch01, rollRad = null, y = null, edgeX = 0, edgeY = 0) { this.ctl.handUpdate(x, pinch01, rollRad, y, edgeX, edgeY); }
   handEnd() { this.ctl.handEnd(); }
   getStats() { return this.renderer ? this.renderer.getStats() : null; }
 

@@ -166,6 +166,11 @@ sequenceDiagram
    - When `bloomSpring.val >= 0.93 && targetBloomNorm >= 0.90`, transitions `SCRUB` -> `INTRO` so the animation continues playing through falling petals, glowing buds, and into `LOOP`.
    - When `targetBloomNorm < 0.85`, returns from `INTRO`/`LOOP` to `SCRUB` at `bloomEnd` and smoothly closes the flower.
 
+### 4.3 Moon Mode Hand Control (`src/main.js`, `src/modes/moon/MoonController.js`)
+- **Fist detection**: Scale-invariant curl hysteresis (`CURL_ON = 1.22`, `CURL_OFF = 1.38`) over middle/ring/pinky tip-to-wrist ratios; rigid 5-point palm centroid smoothed by `OneEuroFilter` (`fMoonX`, `fMoonY`).
+- **Safe Inner Edge Ring**: Center zone (`0.28..0.72` X/Y) performs 1:1 trackball drag; outer ring (`< 0.28` or `> 0.72`, peaking at `0.14` / `0.86` well inside webcam FOV) drives continuous 360° `edgeX`/`edgeY` spin in all 8 directions/corners with PiP edge glow and `450 ms` border-flicker grace.
+- **Relative Pinch-to-Zoom**: `260 ms` cooldown after fist release locks `zoomAnchor` to current open-hand thumb–index distance; spreading/pinching (`0.035` deadzone, floor/ceiling ratchet) adjusts zoom `1.0x–2.4x` without open-palm release spikes.
+
 ---
 
 ## 5. Hosting, Caching & Security Headers (`_headers`, `netlify.toml`)

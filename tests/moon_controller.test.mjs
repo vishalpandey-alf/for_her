@@ -150,6 +150,21 @@ test('Hand Cam: clutch-and-drag (fist swipe + release + re-grab) turns >360 deg'
   assert.ok(c.yaw > y1 + 1.0, `second swipe continues spinning: ${c.yaw}`);
 });
 
+test('Hand Cam: 360 vertical trackball + edge auto-spin + inertia on release', () => {
+  const c = new MoonController();
+  c.handBegin();
+  c.handUpdate(0.9, null, null, 0.1, 1.0, -1.0); // hold fist at top-right edge
+  run(c, 2.0);
+  assert.ok(c.yaw > TAU, `edge auto-spin yaw > 360 deg: ${c.yaw}`);
+  assert.ok(c.pitch < -Math.PI, `360 vertical trackball pitch < -180 deg (no +-85 clamp): ${c.pitch}`);
+  const qNorm = Math.hypot(...c.quat);
+  assert.ok(Math.abs(qNorm - 1) < 1e-6, `quaternion stays unit-length: ${qNorm}`);
+  const yBefore = c.yaw;
+  c.handEnd();
+  run(c, 0.3);
+  assert.ok(c.yaw > yBefore, 'edge spin velocity carries into inertia on release');
+});
+
 test('a stalled frame (100+ ms) cannot fling the Moon', () => {
   const c = new MoonController(); c.update(5); assert.ok(c.yaw < 0.02, 'dt clamp 0.1 s at 2pi/60 rad/s is about 0.0105 rad: ' + c.yaw);
 });

@@ -20,7 +20,8 @@ export const HAND_SPRING_K = 240;
 export const HAND_SPRING_C = 28;
 export const HAND_MAX_YAW_SPEED = Math.PI * 6;   // was 3*PI: a fast flick must still be followed
 export const HAND_YAW_PER_UNIT = Math.PI * 3.2;  // ~62% frame sweep = full 360-degree revolution
-export const HAND_PITCH_PER_UNIT = Math.PI * 1.6;
+export const HAND_PITCH_PER_UNIT = Math.PI * 2.4; // vertical sweep
+export const EDGE_SPIN_SPEED = Math.PI * 1.1;     // rad/s continuous 360 spin when fist held in edge zone
 export const HAND_X_SIGN = 1;                    // flip to -1 if your camera preview is mirrored the other way
 export const HAND_ROLL_GAIN = 1;                 // 1 = Moon turns exactly as far as the palm
 export const HAND_ROLL_SIGN = 1;                 // set -1 if the Moon turns against the palm
@@ -29,15 +30,41 @@ const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
+function quatFromEuler(yaw, pitch) {
+  const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+  const cp = Math.cos(pitch * 0.5), sp = Math.sin(pitch * 0.5);
+  // Rx(pitch) * Ry(yaw)
+  return [sp * cy, cp * sy, -sp * sy, cp * cy];
+}
+
+function quatMulAxisDelta(q, dYaw, dPitch) {
+  let [x, y, z, w] = q;
+  if (dYaw) {
+    const s = Math.sin(dYaw * 0.5), c = Math.cos(dYaw * 0.5);
+    // q_y(dYaw) * q
+    const nx = c * x + s * z, ny = c * y + s * w, nz = c * z - s * x, nw = c * w - s * y;
+    x = nx; y = ny; z = nz; w = nw;
+  }
+  if (dPitch) {
+    const s = Math.sin(dPitch * 0.5), c = Math.cos(dPitch * 0.5);
+    // q_x(dPitch) * q
+    const nx = c * x + s * w, ny = c * y - s * z, nz = c * z + s * y, nw = c * w - s * x;
+    x = nx; y = ny; z = nz; w = nw;
+  }
+  const len = Math.hypot(x, y, z, w) || 1;
+  return [x / len, y / len, z / len, w / len];
+}
+
 export class MoonController {
   constructor() {
     this.yaw = 0; this.pitch = 0;
+    this.quat = [0, 0, 0, 1];
     this.zoom = 1; this.zoomTarget = 1;
     this.speed = 1;
     this.yawVel = 0; this.pitchVel = 0;   // rad/s, inertia after a drag
     this.dragging = false;
     this.idle = IDLE_RESUME_S + RESUME_EASE_S; // start fully resumed
-    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0 };
+    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0 };
     this.libration = 0;                  // reserved: 0 = off (optional feature, behind a constant)
   }
 
@@ -56,15 +83,23 @@ export class MoonController {
     // choose the representation of the target angle closest to the current yaw (no 360-degree spin on seek)
     let t = base + clamp(p, 0, 1) * TAU;
     if (t - cur > Math.PI) t -= TAU; else if (cur - t > Math.PI) t += TAU;
-    this.yaw = t; this.yawVel = 0; this._touch();
+    this.yaw = t; this.yawVel = 0;
+    this.quat = quatFromEuler(this.yaw, this.pitch);
+    this._touch();
   }
-  rotateBy(deg) { this.yaw += deg * Math.PI / 180; this.yawVel = 0; this._touch(); }
+  rotateBy(deg) {
+    const d = deg * Math.PI / 180;
+    this.yaw += d; this.yawVel = 0;
+    this.quat = quatMulAxisDelta(this.quat, d, 0);
+    this._touch();
+  }
   setZoom(z) { this.zoomTarget = clamp(z, ZOOM_MIN, ZOOM_MAX); this._touch(); }
   setZoom01(z01) { this.zoomTarget = ZOOM_MIN + clamp(z01, 0, 1) * (ZOOM_MAX - ZOOM_MIN); this._touch(); }
   restart() {
-    this.yaw = 0; this.pitch = 0; this.zoom = 1; this.zoomTarget = 1;
+    this.yaw = 0; this.pitch = 0; this.quat = [0, 0, 0, 1];
+    this.zoom = 1; this.zoomTarget = 1;
     this.yawVel = 0; this.pitchVel = 0; this.dragging = false;
-    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0 };
+    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0 };
     this.idle = IDLE_RESUME_S + RESUME_EASE_S;
   }
 
@@ -76,6 +111,7 @@ export class MoonController {
     const dy = dxPx / r, dp = dyPx / r;
     this.yaw += dy;
     this.pitch = clamp(this.pitch + dp, -PITCH_LIMIT, PITCH_LIMIT);
+    this.quat = quatMulAxisDelta(this.quat, dy, dp);
     if (dt > 0) {
       this.yawVel += (dy / dt - this.yawVel) * VEL_SMOOTH;
       this.pitchVel += (dp / dt - this.pitchVel) * VEL_SMOOTH;
@@ -96,16 +132,19 @@ export class MoonController {
    * zoom01: optional pinch distance in [0,1] mapped to the zoom range.
    * Rotation is relative to where the hand first appeared, so the Moon never jumps.
    */
-  handUpdate(x, zoom01, rollRad = null, y = null) {
+  handUpdate(x, zoom01, rollRad = null, y = null, edgeX = 0, edgeY = 0) {
     const h = this.hand; if (!h.active) this.handBegin();
     const useRoll = Number.isFinite(rollRad);
     if (!h.has) {
       h.has = true; h.anchorX = x; h.anchorY = Number.isFinite(y) ? y : 0.5;
       h.anchorYaw = this.yaw; h.anchorPitch = this.pitch;
       h.target = this.yaw; h.targetPitch = this.pitch;
+      h.lastY = this.yaw; h.lastP = this.pitch;
       h.vel = 0; h.pitchVel = 0;
       h.lastRoll = useRoll ? rollRad : 0; h.rollAccum = 0;
     }
+    h.edgeX = Number.isFinite(edgeX) ? clamp(edgeX, -1, 1) : 0;
+    h.edgeY = Number.isFinite(edgeY) ? clamp(edgeY, -1, 1) : 0;
     if (useRoll) {
       let d = rollRad - h.lastRoll;
       d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); // shortest signed change
@@ -115,14 +154,16 @@ export class MoonController {
       h.target = h.anchorYaw + HAND_X_SIGN * (x - h.anchorX) * HAND_YAW_PER_UNIT;
     }
     if (Number.isFinite(y)) {
-      h.targetPitch = clamp(h.anchorPitch + (y - h.anchorY) * HAND_PITCH_PER_UNIT, -PITCH_LIMIT, PITCH_LIMIT);
+      h.targetPitch = h.anchorPitch + (y - h.anchorY) * HAND_PITCH_PER_UNIT;
     }
     if (zoom01 != null) this.zoomTarget = ZOOM_MIN + clamp(zoom01, 0, 1) * (ZOOM_MAX - ZOOM_MIN);
     this._touch();
   }
   handEnd() {
     this.hand.active = false; this.hand.has = false;
-    this.yawVel = this.hand.vel; this.pitchVel = this.hand.pitchVel;
+    this.yawVel = this.hand.vel + this.hand.edgeX * EDGE_SPIN_SPEED;
+    this.pitchVel = this.hand.pitchVel + this.hand.edgeY * EDGE_SPIN_SPEED;
+    this.hand.edgeX = 0; this.hand.edgeY = 0;
     this._touch();
   }
 
@@ -131,19 +172,29 @@ export class MoonController {
     const dt = clamp(dtRaw, 0, 0.1); // a stalled tab must not fling the Moon
     const h = this.hand;
     if (h.active && h.has) {
-      // Damped spring toward the hand target. Tracker rates (15-30 Hz) are interpolated by this
-      // spring at display rate, which is what removes stepping.
+      // Damped spring toward the hand target + smooth edge auto-spin for endless 360 in all directions.
       const a = HAND_SPRING_K * (h.target - this.yaw) - HAND_SPRING_C * h.vel;
       h.vel = clamp(h.vel + a * dt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
-      this.yaw += h.vel * dt;
+      const dyPos = h.vel * dt;
+      const dyEdge = h.edgeX * EDGE_SPIN_SPEED * dt;
+      h.anchorYaw += dyEdge; h.target += dyEdge;
+      this.yaw += dyPos + dyEdge;
+
       const ap = HAND_SPRING_K * (h.targetPitch - this.pitch) - HAND_SPRING_C * h.pitchVel;
       h.pitchVel = clamp(h.pitchVel + ap * dt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
-      this.pitch = clamp(this.pitch + h.pitchVel * dt, -PITCH_LIMIT, PITCH_LIMIT);
+      const dpPos = h.pitchVel * dt;
+      const dpEdge = h.edgeY * EDGE_SPIN_SPEED * dt;
+      h.anchorPitch += dpEdge; h.targetPitch += dpEdge;
+      this.pitch += dpPos + dpEdge;
+
+      this.quat = quatMulAxisDelta(this.quat, dyPos + dyEdge, dpPos + dpEdge);
       this.idle = 0;
     } else if (!this.dragging) {
-      // inertia from the last drag
-      this.yaw += this.yawVel * dt;
-      this.pitch = clamp(this.pitch + this.pitchVel * dt, -PITCH_LIMIT, PITCH_LIMIT);
+      // inertia from the last drag or hand release (unrestricted 360 in all directions)
+      const dy = this.yawVel * dt;
+      const dp = this.pitchVel * dt;
+      this.yaw += dy;
+      this.pitch = clamp(this.pitch + dp, -PITCH_LIMIT, PITCH_LIMIT);
       const k = Math.exp(-INERTIA_DECAY * dt);
       this.yawVel *= k; this.pitchVel *= k;
       if (Math.abs(this.yawVel) < 1e-4) this.yawVel = 0;
@@ -151,7 +202,9 @@ export class MoonController {
       // auto-rotation: paused while interacting, eased back in after IDLE_RESUME_S of quiet
       this.idle += dt;
       const gain = smooth01((this.idle - IDLE_RESUME_S) / RESUME_EASE_S);
-      this.yaw += gain * this.speed * (TAU / MOON_SPIN_PERIOD_S) * dt;
+      const dyAuto = gain * this.speed * (TAU / MOON_SPIN_PERIOD_S) * dt;
+      this.yaw += dyAuto;
+      this.quat = quatMulAxisDelta(this.quat, dy + dyAuto, dp);
     }
     this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-ZOOM_RATE * dt));
   }

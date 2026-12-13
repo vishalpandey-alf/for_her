@@ -75,6 +75,7 @@ export class MoonRenderer {
     this._abort = new AbortController();
     this._yaw = 0;       // radians; + moves the surface to the right (eastward spin)
     this._pitch = 0;
+    this._quat = null;
     this._zoom = 1;
     this._t = 0;         // reveal clock, seconds
     this._revealStars = 0;
@@ -164,10 +165,11 @@ export class MoonRenderer {
   }
 
   // --------------------------------------------------------------- state --
-  setYaw(rad) { this._yaw = rad; }
+  setYaw(rad) { this._yaw = rad; this._quat = null; }
   getYaw() { return this._yaw; }
-  setPitch(rad) { const lim = 85 * Math.PI / 180; this._pitch = Math.max(-lim, Math.min(lim, rad)); }
+  setPitch(rad) { const lim = 85 * Math.PI / 180; this._pitch = Math.max(-lim, Math.min(lim, rad)); this._quat = null; }
   getPitch() { return this._pitch; }
+  setQuat(q) { this._quat = q; }
   setZoom(z) { this._zoom = Math.max(1, Math.min(2.4, z)); }
   getZoom() { return this._zoom; }
   setPhaseDeg(d) { this.p.phaseDeg = d; }
@@ -175,7 +177,7 @@ export class MoonRenderer {
   getProgress() { return ((this._yaw % TAU) + TAU) % TAU / TAU; }
   /** Jump the reveal clock (QA captures use this to skip the fade-in). */
   setRevealTime(t) { this._t = t; this._updateReveal(); }
-  restartReveal() { this._t = 0; this._yaw = 0; this._pitch = 0; this._updateReveal(); }
+  restartReveal() { this._t = 0; this._yaw = 0; this._pitch = 0; this._quat = null; this._updateReveal(); }
 
   /** Disc radius in CSS px at the current zoom (the controller uses it to convert drag px to degrees). */
   getRadiusCss() { return this.p.radiusFrac * Math.min(this._w, this._h) * this._zoom; }
@@ -480,14 +482,24 @@ export class MoonRenderer {
 
   // ---------------------------------------------------------------- render --
   _updateMatrices() {
-    // M = Rx(pitch) * Ry(yaw), body -> view. Positive yaw moves the surface to the right
-    // (eastward spin). Positive pitch tips the north pole toward the viewer.
-    const cy = Math.cos(this._yaw), sy = Math.sin(this._yaw);
-    const cp = Math.cos(this._pitch), sp = Math.sin(this._pitch);
-    // Row-major M:
-    const m00 = cy, m01 = 0, m02 = sy;
-    const m10 = sp * sy, m11 = cp, m12 = -sp * cy;
-    const m20 = -cp * sy, m21 = sp, m22 = cp * cy;
+    let m00, m01, m02, m10, m11, m12, m20, m21, m22;
+    if (this._quat) {
+      const [x, y, z, w] = this._quat;
+      const xx = x * x, yy = y * y, zz = z * z;
+      const xy = x * y, xz = x * z, yz = y * z;
+      const wx = w * x, wy = w * y, wz = w * z;
+      m00 = 1 - 2 * (yy + zz); m01 = 2 * (xy - wz);     m02 = 2 * (xz + wy);
+      m10 = 2 * (xy + wz);     m11 = 1 - 2 * (xx + zz); m12 = 2 * (yz - wx);
+      m20 = 2 * (xz - wy);     m21 = 2 * (yz + wx);     m22 = 1 - 2 * (xx + yy);
+    } else {
+      // M = Rx(pitch) * Ry(yaw), body -> view. Positive yaw moves the surface to the right
+      // (eastward spin). Positive pitch tips the north pole toward the viewer.
+      const cy = Math.cos(this._yaw), sy = Math.sin(this._yaw);
+      const cp = Math.cos(this._pitch), sp = Math.sin(this._pitch);
+      m00 = cy;       m01 = 0;  m02 = sy;
+      m10 = sp * sy;  m11 = cp; m12 = -sp * cy;
+      m20 = -cp * sy; m21 = sp; m22 = cp * cy;
+    }
     const a = this._viewFromBody, b = this._bodyFromView;
     // GL wants column-major: element (row, col) -> [col * 3 + row].
     a[0] = m00; a[1] = m10; a[2] = m20; a[3] = m01; a[4] = m11; a[5] = m21; a[6] = m02; a[7] = m12; a[8] = m22;

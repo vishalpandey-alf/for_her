@@ -363,7 +363,9 @@ function showMoonHud(persist = false) {
   if (!moonMode) return;
   const deg = moonMode.getAngleDeg();
   const z = moonMode.getZoom ? moonMode.getZoom() : 1;
-  const text = z > 1.06 ? `Zoom ${z.toFixed(1)}x` : `Orbiting · ${deg}°`;
+  const text = (hand.active && moonHand.grab)
+    ? (moonHand.edge ? `Spin 360° · ${deg}°` : `Orbiting · ${deg}°`)
+    : (z > 1.06 ? `Zoom ${z.toFixed(1)}x` : `Orbiting · ${deg}°`);
   if (text !== hudLabel) {
     hudLabel = text; hudPct = deg; hudUnit = '°';
     bloomText.textContent = text;
@@ -961,10 +963,12 @@ function pumpHand() {
   requestAnimationFrame(step);
 }
 
-const MOON_EMA_ALPHA = 0.28;
-const FIST_ON = 0.98, FIST_OFF = 1.12; // hysteresis on finger spread/palmScale for clutch-and-drag
-// Moon Hand Cam state: clutch-and-drag (fist = grab & 360 orbit, open = release inertia + pinch-zoom).
-const moonHand = { has: false, grab: false, x: 0.5, y: 0.5, zoom: 0 };
+const MOON_EMA_ALPHA = 0.25;
+const CURL_ON = 1.22, CURL_OFF = 1.38; // scale-invariant finger curl hysteresis (tip/knuckle dist to wrist)
+const fMoonX = new OneEuroFilter(2.2, 0.35, 1.0);
+const fMoonY = new OneEuroFilter(2.2, 0.35, 1.0);
+// Moon Hand Cam state: relative-anchor clutch-and-drag + 360 joystick spin + zoom cooldown on release.
+const moonHand = { has: false, grab: false, x: 0.5, y: 0.5, anchorX: 0.5, anchorY: 0.5, zoom: 0, zoomAnchor: null, zoomBase: 0, edge: false, edgeX: 0, edgeY: 0, releaseAt: 0 };
 
 function showMoonGuide() {
   if (moonGuideModal) moonGuideModal.classList.add('open');
@@ -1011,7 +1015,8 @@ async function startHandTracking() {
     hand.lastSeenAt = now; hand.valAt = now; hand.vel = 0; hand.lastPipAt = 0;
     fBloom.reset();
     fPalmX.reset();
-    moonHand.has = false; moonHand.grab = false;
+    fMoonX.reset(); fMoonY.reset();
+    moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null;
     if (isRealtime() && moonMode) {
       // Clutch-and-drag starts released; closing fist grabs the Moon.
       showMoonGuide();
@@ -1040,7 +1045,7 @@ async function startHandTracking() {
 }
 function stopHandTracking() {
   hand.active = false;
-  moonHand.has = false; moonHand.grab = false;
+  moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null;
   if (isRealtime() && moonMode) moonMode.handEnd();
   if (webcamVideo.srcObject) { webcamVideo.srcObject.getTracks().forEach((t) => t.stop()); webcamVideo.srcObject = null; }
   handCamBtn.classList.remove('active');
@@ -1105,41 +1110,109 @@ function processLandmarks(lm, confidence, pipSource) {
     const moonActive = isRealtime() && moonMode && moonMode.active;
     if (moonActive) {
       const pinchZoom = smoothStep(0.18, 1.15, pinchDist);
+      // Scale-invariant fist detection: middle/ring/pinky tip-to-wrist vs knuckle-to-wrist ratio.
+      const curl = (
+        dist2D(lm[0], lm[12]) / Math.max(0.02, dist2D(lm[0], lm[9])) +
+        dist2D(lm[0], lm[16]) / Math.max(0.02, dist2D(lm[0], lm[13])) +
+        dist2D(lm[0], lm[20]) / Math.max(0.02, dist2D(lm[0], lm[17]))
+      ) / 3;
+      const wantGrab = moonHand.grab ? (curl < CURL_OFF) : (curl < CURL_ON);
+
       // Rigid 5-point palm/fist centroid (wrist + 4 knuckles), mirrored X to match PiP.
-      const cx = 1 - (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) * 0.2;
-      const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) * 0.2;
-      const wantGrab = moonHand.grab ? (spread < FIST_OFF) : (spread < FIST_ON);
+      const rawX = 1 - (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) * 0.2;
+      const rawY = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) * 0.2;
+      const cx = fMoonX.filter(rawX, now * 0.001);
+      const cy = fMoonY.filter(rawY, now * 0.001);
 
       if (!moonHand.has) {
         moonHand.has = true;
-        moonHand.x = cx; moonHand.y = cy; moonHand.zoom = pinchZoom;
-        moonHand.grab = wantGrab;
+        moonHand.x = cx; moonHand.y = cy;
+        moonHand.anchorX = cx; moonHand.anchorY = cy;
+        moonHand.zoom = clamp((moonMode.getZoom() - 1.0) / 1.4, 0, 1);
+        moonHand.zoomAnchor = null; moonHand.zoomBase = moonHand.zoom;
+        moonHand.grab = wantGrab; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
+        moonHand.releaseAt = 0;
         if (wantGrab) moonMode.handBegin();
       } else if (wantGrab !== moonHand.grab) {
-        moonHand.grab = wantGrab;
+        moonHand.grab = wantGrab; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
+        moonHand.zoomAnchor = null;
         if (wantGrab) {
-          moonHand.x = cx; moonHand.y = cy;
+          fMoonX.reset(); fMoonY.reset();
+          const sx = fMoonX.filter(rawX, now * 0.001), sy = fMoonY.filter(rawY, now * 0.001);
+          moonHand.x = sx; moonHand.y = sy;
+          moonHand.anchorX = sx; moonHand.anchorY = sy;
           moonMode.handBegin();
         } else {
-          moonMode.handEnd(); // release -> Moon coasts on inertia while user re-centers or zooms
+          moonHand.releaseAt = now;
+          moonMode.handEnd(); // release -> Moon coasts on 2D trackball inertia
         }
       }
 
       if (moonHand.grab) {
-        const move = Math.hypot(cx - moonHand.x, cy - moonHand.y);
-        const alpha = clamp(0.16 + move * 6.0, 0.16, 0.48);
-        if (move > 0.0015) {
-          moonHand.x += alpha * (cx - moonHand.x);
-          moonHand.y += alpha * (cy - moonHand.y);
-        }
-        moonMode.handUpdate(moonHand.x, null, null, moonHand.y); // zoom locked while fist-grabbing
+        moonHand.x = cx; moonHand.y = cy;
+        // Safe inner edge ring (0.28..0.72 center = 1:1 drag; outer ring 0.14..0.28 / 0.72..0.86 = full 360 spin inside FOV).
+        const sx = cx - 0.5, sy = cy - 0.5;
+        const edgeX = Math.sign(sx) * smoothStep(0.22, 0.36, Math.abs(sx));
+        const edgeY = Math.sign(sy) * smoothStep(0.22, 0.36, Math.abs(sy));
+        moonHand.edgeX = edgeX; moonHand.edgeY = edgeY;
+        moonHand.edge = Math.abs(edgeX) > 0.05 || Math.abs(edgeY) > 0.05;
+        moonMode.handUpdate(moonHand.x, null, null, moonHand.y, edgeX, edgeY);
       } else {
-        moonHand.zoom += MOON_EMA_ALPHA * (pinchZoom - moonHand.zoom);
-        moonMode.setZoom01(moonHand.zoom);
+        moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
+        // 260 ms cooldown after releasing fist, then relative pinch-to-zoom from current open-hand baseline.
+        if (now - moonHand.releaseAt > 260) {
+          if (moonHand.zoomAnchor === null) {
+            moonHand.zoomAnchor = pinchZoom;
+            moonHand.zoomBase = clamp((moonMode.getZoom() - 1.0) / 1.4, 0, 1);
+            moonHand.zoom = moonHand.zoomBase;
+          } else {
+            const diff = pinchZoom - moonHand.zoomAnchor;
+            const activeDiff = Math.abs(diff) <= 0.035 ? 0 : diff - Math.sign(diff) * 0.035;
+            if (activeDiff !== 0) {
+              const rawTarget = moonHand.zoomBase + activeDiff * 1.5;
+              let targetZoom = rawTarget;
+              if (rawTarget <= 0) {
+                targetZoom = 0; moonHand.zoomBase = 0; moonHand.zoomAnchor = pinchZoom;
+              } else if (rawTarget >= 1) {
+                targetZoom = 1; moonHand.zoomBase = 1; moonHand.zoomAnchor = pinchZoom;
+              }
+              moonHand.zoom += MOON_EMA_ALPHA * (targetZoom - moonHand.zoom);
+              moonMode.setZoom01(moonHand.zoom);
+            }
+          }
+        }
       }
     }
 
     if (drawPip) {
+      if (moonActive && moonHand.grab) {
+        // Inner safe-zone guide box + glowing active edge/corner indicator (handCanvas is CSS scaleX(-1) mirrored).
+        handCtx.save();
+        handCtx.strokeStyle = 'rgba(120,220,255,0.22)';
+        handCtx.lineWidth = 1;
+        handCtx.setLineDash([4, 4]);
+        handCtx.strokeRect(cw * 0.28, ch * 0.28, cw * 0.44, ch * 0.44);
+        handCtx.setLineDash([]);
+        if (moonHand.edgeX < -0.05) {
+          const g = handCtx.createLinearGradient(cw, 0, cw * 0.76, 0);
+          g.addColorStop(0, `rgba(120,220,255,${0.55 * Math.abs(moonHand.edgeX)})`); g.addColorStop(1, 'rgba(120,220,255,0)');
+          handCtx.fillStyle = g; handCtx.fillRect(cw * 0.76, 0, cw * 0.24, ch);
+        } else if (moonHand.edgeX > 0.05) {
+          const g = handCtx.createLinearGradient(0, 0, cw * 0.24, 0);
+          g.addColorStop(0, `rgba(120,220,255,${0.55 * moonHand.edgeX})`); g.addColorStop(1, 'rgba(120,220,255,0)');
+          handCtx.fillStyle = g; handCtx.fillRect(0, 0, cw * 0.24, ch);
+        }
+        if (moonHand.edgeY < -0.05) {
+          const g = handCtx.createLinearGradient(0, 0, 0, ch * 0.24);
+          g.addColorStop(0, `rgba(120,220,255,${0.55 * Math.abs(moonHand.edgeY)})`); g.addColorStop(1, 'rgba(120,220,255,0)');
+          handCtx.fillStyle = g; handCtx.fillRect(0, 0, cw, ch * 0.24);
+        } else if (moonHand.edgeY > 0.05) {
+          const g = handCtx.createLinearGradient(0, ch, 0, ch * 0.76);
+          g.addColorStop(0, `rgba(120,220,255,${0.55 * moonHand.edgeY})`); g.addColorStop(1, 'rgba(120,220,255,0)');
+          handCtx.fillStyle = g; handCtx.fillRect(0, ch * 0.76, cw, ch * 0.24);
+        }
+        handCtx.restore();
+      }
       handCtx.strokeStyle = (moonActive && moonHand.grab) ? 'rgba(120,220,255,0.95)' : 'rgba(248,165,194,0.92)';
       handCtx.lineWidth = 2.5;
       handCtx.beginPath(); handCtx.moveTo(lm[4].x * cw, lm[4].y * ch); handCtx.lineTo(lm[8].x * cw, lm[8].y * ch); handCtx.stroke();
@@ -1149,14 +1222,16 @@ function processLandmarks(lm, confidence, pipSource) {
       });
     }
     if (moonActive) {
-      const label = moonHand.grab ? 'Grab' : 'Zoom';
+      const zooming = !moonHand.grab && moonHand.zoomAnchor !== null && Math.abs(smoothStep(0.18, 1.15, pinchDist) - moonHand.zoomAnchor) > 0.035;
+      const label = moonHand.grab ? (moonHand.edge ? 'Spin' : 'Grab') : (zooming ? 'Zoom' : 'Open');
       setHandStatus(`${label} ${Math.round(moonMode.getAngleDeg())}° · ${moonMode.getZoom().toFixed(1)}x`);
     } else setHandStatus(`Bloom ${Math.round(targetBloomNorm * 100)}%`);
   } else {
-    // Hand lost: 250 ms grace so 1-2 dropped frames mid-spin don't reset the anchor.
-    if (moonHand.has && now - hand.lastSeenAt > 250) {
+    // Hand lost: 450 ms grace during active edge spin so brief border flickers don't kill spin.
+    const lostGrace = (moonHand.grab && moonHand.edge) ? 450 : 250;
+    if (moonHand.has && now - hand.lastSeenAt > lostGrace) {
       const wasGrab = moonHand.grab;
-      moonHand.has = false; moonHand.grab = false;
+      moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null;
       if (wasGrab && moonMode && moonMode.active) moonMode.handEnd();
     }
     setHandStatus('Show Hand');

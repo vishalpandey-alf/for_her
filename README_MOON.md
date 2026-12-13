@@ -54,16 +54,16 @@ Reference numbers (north-up photo, 2576 px): disc diameter 91.6% of width; highl
 | `src/modes/moon/MoonController.js` | Pure rotation/zoom/inertia/Hand Cam logic (unit-tested in Node) |
 | `src/modes/moon/MoonMode.js` | Lifecycle: `mount()`, `unmount()`, input, rAF loop, app API |
 | `scripts/build_moon_assets.py` | Builds `site/media/moon/*` + `build/moon_index.json` |
-| `tests/moon_controller.test.mjs` | `node tests/moon_controller.test.mjs` (11 tests) |
+| `tests/moon_controller.test.mjs` | `node --test tests/moon_controller.test.mjs` (15 tests) |
 | `tools/lifecycle_test.py` | Headless mount/unmount/remount check (start `tools/dev_server.py` first) |
 
 ```js
 const moon = new MoonMode({ container, indexUrl: '/media/moon/moon_index.json' });
 await moon.mount();  await moon.unmount();
 moon.getProgress(); moon.setProgress(p); moon.getAngleDeg(); moon.rotateBy(5);
-moon.setSpeed(1); moon.restart(); moon.handBegin(); moon.handUpdate(x, pinch01); moon.handEnd();
+moon.setSpeed(1); moon.restart(); moon.handBegin(); moon.handUpdate(x, pinch01, rollRad, y, edgeX, edgeY); moon.handEnd();
 ```
-Hand Cam tuning constants live at the top of `MoonController.js` (`HAND_SPRING_K/C`, `HAND_X_SIGN` to flip direction).
+Hand Cam tuning constants live at the top of `MoonController.js` (`HAND_SPRING_K/C`, `EDGE_SPIN_SPEED`, `HAND_X_SIGN`). `src/main.js` maps fist position to a safe inner edge ring (`0.28..0.72` center = 1:1 drag; outer ring `0.14..0.28` / `0.72..0.86` = continuous 360° spin inside webcam FOV) and uses relative pinch-to-zoom (`1.0x–2.4x`) after a `260 ms` release cooldown.
 Glow constants are in `DEFAULTS` in `MoonRenderer.js` (`bloom`, `halo`, `bloomThreshold`).
 
 ## Credit
