@@ -96,7 +96,7 @@ function makeDeck(mode, aspect) {
 }
 function retryDownloads(failedMode) { // rebuild the current deck or retry failed mode switch
   if (failedMode && failedMode !== S.mode) {
-    if (S.phase === 'SWITCHING' && S.sw) { S.sw.deck.dispose(); S.sw = null; S.phase = 'INTRO'; setSwitcherBusy(false); }
+    if (S.phase === 'SWITCHING' && S.sw) { S.sw.deck.dispose(); S.sw = null; switchingTarget = null; S.phase = 'INTRO'; setSwitcherBusy(false); }
     switchMode(failedMode);
     return;
   }
@@ -431,11 +431,17 @@ function prefetchOther() {
   deck.intro.start();
   S.prefetch = { mode: target, aspect: S.aspect, deck };
 }
-async function switchToMoon() {
-  const prevPhase = S.phase;
+let switchSeq = 0;
+let switchingTarget = null;
+async function switchToMoon(seq) {
+  const prevMode = S.mode;
+  const prevPhase = S.phase === 'SWITCHING' ? 'INTRO' : S.phase;
   S.phase = 'SWITCHING';
-  setSwitcherBusy(true);
   toast.hide();
+  // Free old flower downloads/decoders immediately so Moon gets 100% of network and CPU.
+  if (S.deck) { S.deck.dispose(); S.deck = null; }
+  if (S.pendingAspect) { S.pendingAspect.deck.dispose(); S.pendingAspect = null; }
+  if (S.prefetch) { S.prefetch.deck.dispose(); S.prefetch = null; }
   loadAudioFor('moon');
   moonContainer.style.display = 'block';
   const m = new MoonMode({ container: moonContainer, indexUrl: '/data/manifest/moon.json', base: MEDIA_BASE_URL, search: location.search });
@@ -444,44 +450,83 @@ async function switchToMoon() {
   } catch (e) {
     console.error(e);
     moonContainer.style.display = 'none';
+    if (seq !== switchSeq) return;
+    switchingTarget = null;
+    if (!isRealtime(prevMode)) {
+      S.aspect = neededAspect();
+      const restored = makeDeck(prevMode, S.aspect);
+      if (restored) { restored.start(); S.deck = restored; }
+    }
+    S.mode = prevMode;
     S.phase = prevPhase;
-    setSwitcherBusy(false);
+    applyModeUI(prevMode);
     toast.show('Could not load Moon mode.');
     return;
   }
-  if (S.deck) { S.deck.dispose(); S.deck = null; }
-  if (S.pendingAspect) { S.pendingAspect.deck.dispose(); S.pendingAspect = null; }
-  if (S.prefetch) { S.prefetch.deck.dispose(); S.prefetch = null; }
+  if (seq !== switchSeq) {
+    await m.unmount({ immediate: true });
+    return;
+  }
+  switchingTarget = null;
   moonMode = m;
   moonMode.setSpeed(S.speed);
   S.mode = 'moon'; S.phase = 'REALTIME';
   applyModeUI('moon');
   setProgress(moonMode.getProgress());
   if (hand.active) showMoonGuide();
-  setSwitcherBusy(false);
 }
-async function switchFromMoon(target) {
+async function switchFromMoon(target, seq) {
   S.phase = 'SWITCHING';
-  setSwitcherBusy(true);
   toast.hide();
   S.aspect = neededAspect();
-  const deck = makeDeck(target, S.aspect);
+  let deck;
+  if (S.prefetch && S.prefetch.mode === target && S.prefetch.aspect === S.aspect) { deck = S.prefetch.deck; S.prefetch = null; }
+  else deck = makeDeck(target, S.aspect);
   if (!deck) {
+    if (seq !== switchSeq) return;
+    switchingTarget = null;
     S.phase = 'REALTIME';
-    setSwitcherBusy(false);
+    applyModeUI('moon');
     toast.show('That animation is not available yet.');
     return;
   }
+  // Stop Moon's RAF loop & downloads immediately and start flower download in parallel.
+  const leavingMoon = moonMode;
+  moonMode = null;
+  const unmountP = leavingMoon ? leavingMoon.unmount({ immediate: false }) : Promise.resolve();
+  hideMoonGuide();
   deck.start();
   const t0 = performance.now();
-  while (deck.intro.avail < 1 && !deck.intro.complete && performance.now() - t0 < 15000) {
-    await new Promise((r) => setTimeout(r, 30));
+  while (seq === switchSeq && deck.intro.avail < 1 && !deck.intro.complete && performance.now() - t0 < 15000) {
+    await new Promise((r) => setTimeout(r, 16));
+  }
+  if (seq !== switchSeq) {
+    deck.dispose();
+    await unmountP;
+    if (seq === switchSeq) moonContainer.style.display = 'none';
+    return;
+  }
+  if (deck.intro.avail >= 1) {
+    deck.intro.want(0, 1, 1);
+    const d0 = performance.now();
+    while (seq === switchSeq && !deck.intro.get(0) && performance.now() - d0 < 1000) {
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  }
+  if (seq !== switchSeq) {
+    deck.dispose();
+    await unmountP;
+    return;
   }
   const b0 = deck.intro.get(0);
   if (b0 && gfx) { gfx.set(0, b0, deck.intro.w, deck.intro.h, deck.zoom); gfx.draw(0); }
-  if (moonMode) { await moonMode.unmount(); moonMode = null; }
-  hideMoonGuide();
+  await unmountP;
+  if (seq !== switchSeq) {
+    deck.dispose();
+    return;
+  }
   moonContainer.style.display = 'none';
+  switchingTarget = null;
   S.deck = deck; S.mode = target; S.t = 0; S.tt = 0; S.lastIdx = -1; S.stalled = false;
   S.phase = hand.active ? 'SCRUB' : 'INTRO';
   S.scrubTarget = 0; S.scrubRate = HAND_MAX_SPEED;
@@ -490,18 +535,24 @@ async function switchFromMoon(target) {
   loadAudioFor(target);
   if (hand.active) { targetBloomNorm = 0; bloomSpring.val = 0; bloomSpring.vel = 0; }
   setProgress(0); needsRender = true;
-  setSwitcherBusy(false);
 }
 function switchMode(target) {
-  if (!isModeEnabled(target) || target === S.mode || S.phase === 'SWITCHING' || S.phase === 'LOADING') return;
-  if (isRealtime(target)) { switchToMoon(); return; }
-  if (isRealtime(S.mode)) { switchFromMoon(target); return; }
+  if (!isModeEnabled(target) || S.phase === 'LOADING') return;
+  if (target === S.mode && !switchingTarget && S.phase !== 'SWITCHING') return;
+  if (target === switchingTarget) return;
+  if (S.sw) { S.sw.deck.dispose(); S.sw = null; }
+  const seq = ++switchSeq;
+  switchingTarget = target;
+  applyModeUI(target);
+  if (isRealtime(target)) { switchToMoon(seq); return; }
+  if (isRealtime(S.mode) || moonMode) { switchFromMoon(target, seq); return; }
   let deck;
   if (S.prefetch && S.prefetch.mode === target && S.prefetch.aspect === S.aspect) { deck = S.prefetch.deck; S.prefetch = null; }
   else deck = makeDeck(target, S.aspect);
-  if (!deck) { toast.show('That animation is not available yet.'); return; }
+  if (!deck) { switchingTarget = null; applyModeUI(S.mode); toast.show('That animation is not available yet.'); return; }
+  if (S.deck) S.deck.pause();
   deck.start();
-  setSwitcherBusy(true);
+  if (deck.intro.avail >= 1) deck.intro.want(0, 1, 1);
   toast.hide();
   S.sw = { deck, target, since: performance.now(), t0: 0, before: S.phase === 'SWITCHING' ? 'INTRO' : S.phase };
   S.phase = 'SWITCHING';
@@ -509,8 +560,15 @@ function switchMode(target) {
 }
 function finishSwitch(ok) {
   const sw = S.sw; S.sw = null;
-  setSwitcherBusy(false);
-  if (!ok) { sw.deck.dispose(); S.phase = sw.before; toast.show('Could not load the other animation.', () => { toast.hide(); switchMode(sw.target); }); return; }
+  switchingTarget = null;
+  if (!ok) {
+    sw.deck.dispose();
+    S.phase = sw.before;
+    if (S.deck) S.deck.resume();
+    applyModeUI(S.mode);
+    toast.show('Could not load the other animation.', () => { toast.hide(); switchMode(sw.target); });
+    return;
+  }
   const old = S.deck;
   S.deck = sw.deck; S.mode = sw.target; S.t = 0; S.tt = 0; S.lastIdx = -1; S.stalled = false;
   S.phase = hand.active ? 'SCRUB' : 'INTRO';
@@ -604,32 +662,35 @@ function advance(dt) {
 
 function render(now) {
   const d = S.deck;
-  const [clip, idx] = currentFrame();
-  if (idx !== S.lastIdx && S.lastIdx >= 0 && Math.abs(idx - S.lastIdx) <= 60) S.dir = Math.sign(idx - S.lastIdx);
-  const dir = S.dir;
-  S.idxVel = Math.max(Math.abs(idx - S.lastIdx) > 60 ? 0 : Math.abs(idx - S.lastIdx), S.idxVel * 0.9);
-  S.lastIdx = idx;
-  const stride = Math.max(1, Math.round(S.idxVel));
-  clip.want(idx, dir, stride);
-  if (S.phase === 'LOOP' && clip.complete) { // warm the wrap-around target
-    const { start, end } = loopBounds();
-    if (S.tt > end - 0.6) { const si = Math.floor(start * FPS); for (let k = 0; k < 6; k++) clip.decode(si + k); }
-  }
-  let bmp = clip.get(idx);
-  stat.ticks++;
-  if (!bmp) { stat.miss++; bmp = clip.nearest(idx); }
-  if (!bmp) return;
-
   let mix = 0, changed = needsRender;
-  changed = gfx.set(0, bmp, clip.w, clip.h, d.zoom) || changed;
+  if (d) {
+    const [clip, idx] = currentFrame();
+    if (S.phase !== 'SWITCHING') {
+      if (idx !== S.lastIdx && S.lastIdx >= 0 && Math.abs(idx - S.lastIdx) <= 60) S.dir = Math.sign(idx - S.lastIdx);
+      const dir = S.dir;
+      S.idxVel = Math.max(Math.abs(idx - S.lastIdx) > 60 ? 0 : Math.abs(idx - S.lastIdx), S.idxVel * 0.9);
+      S.lastIdx = idx;
+      const stride = Math.max(1, Math.round(S.idxVel));
+      clip.want(idx, dir, stride);
+      if (S.phase === 'LOOP' && clip.complete) { // warm the wrap-around target
+        const { start, end } = loopBounds();
+        if (S.tt > end - 0.6) { const si = Math.floor(start * FPS); for (let k = 0; k < 6; k++) clip.decode(si + k); }
+      }
+    }
+    let bmp = clip.get(idx);
+    stat.ticks++;
+    if (!bmp) { stat.miss++; bmp = clip.nearest(idx); }
+    if (bmp) changed = gfx.set(0, bmp, clip.w, clip.h, d.zoom) || changed;
+    else if (S.phase !== 'SWITCHING') return;
+  }
   if (S.phase === 'SWITCHING' && S.sw) {
     const sw = S.sw, ic = sw.deck.intro;
     ic.want(0, 1, 1);
     const b0 = ic.get(0);
-    if (!sw.t0 && b0 && (ic.avail >= 8 || ic.complete)) sw.t0 = now;
+    if (!sw.t0 && b0) sw.t0 = now;
     if (!sw.t0 && now - sw.since > 15000) { finishSwitch(false); return; }
     if (sw.t0) {
-      mix = clamp((now - sw.t0) / CROSSFADE_MS, 0, 1);
+      mix = d ? clamp((now - sw.t0) / CROSSFADE_MS, 0, 1) : 1;
       gfx.set(1, b0, ic.w, ic.h, sw.deck.zoom);
       changed = true;
       if (mix >= 1) { gfx.draw(1); finishSwitch(true); return; }
@@ -675,7 +736,7 @@ function tick(now) {
     if (DEBUG) debugTick(now);
     return;
   }
-  if (!S.deck || !gfx) return;
+  if ((!S.deck && !(S.phase === 'SWITCHING' && S.sw)) || !gfx) return;
 
   // hand-driven bloom (with 50ms velocity prediction + 300ms dropout hold/ease)
   if (hand.active && S.phase !== 'SWITCHING' && S.phase !== 'LOADING') {

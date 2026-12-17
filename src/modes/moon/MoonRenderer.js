@@ -130,15 +130,21 @@ export class MoonRenderer {
     }
     this.p.slopeMax = this.index.slopeMax;
     this.p.lonOffset = (this.index.lonOffsetDeg || 0) / 360;
-    await this._loadStars();
-    // Progressive load: 2k first so something shows immediately, then upgrade.
+    // Progressive load: fetch stars and 2k textures in parallel so Moon appears fast.
     const first = this.index.tiers['2k'] ? '2k' : this.targetTier;
-    await this._loadTier(first);
+    await Promise.all([this._loadStars(), this._loadTier(first)]);
+    if (this.disposed || this.lost) return;
     this.ready = true;
     if (this.targetTier !== first) {
-      this._loadTier(this.targetTier).catch((e) => { if (!this.disposed && e.name !== 'AbortError') console.warn('[moon] tier upgrade failed', e); });
+      this._loadTier(this.targetTier, { yieldBetween: true }).catch((e) => {
+        if (!this.disposed && e.name !== 'AbortError') console.warn('[moon] tier upgrade failed', e);
+      });
     }
     if (this._w) this.resize(this._w, this._h, this._dpr);
+  }
+
+  abortDownloads() {
+    this._abort.abort();
   }
 
   dispose() {
@@ -397,15 +403,28 @@ export class MoonRenderer {
     return { tex, bytes };
   }
 
-  async _loadTier(name) {
+  async _loadTier(name, { yieldBetween = false } = {}) {
     const t = this.index.tiers[name];
     const [c, sx, sy] = await Promise.all([t.color.url, t.slopeX.url, t.slopeY.url].map((u) => this._fetchBitmap(u)));
-    if (this.disposed || this.lost) { c.close(); sx.close(); sy.close(); return; }
+    const closeAll = () => { c.close(); sx.close(); sy.close(); };
+    if (this.disposed || this.lost) { closeAll(); return; }
+    const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
     const gl = this.gl;
     const nc = this._makeTexture(c, { srgb: true });
+    c.close();
+    if (yieldBetween) {
+      await nextFrame();
+      if (this.disposed || this.lost) { gl.deleteTexture(nc.tex); sx.close(); sy.close(); return; }
+    }
     const nx = this._makeTexture(sx, { srgb: false });
+    sx.close();
+    if (yieldBetween) {
+      await nextFrame();
+      if (this.disposed || this.lost) { gl.deleteTexture(nc.tex); gl.deleteTexture(nx.tex); sy.close(); return; }
+    }
     const ny = this._makeTexture(sy, { srgb: false });
-    c.close(); sx.close(); sy.close();
+    sy.close();
+    if (this.disposed || this.lost) { gl.deleteTexture(nc.tex); gl.deleteTexture(nx.tex); gl.deleteTexture(ny.tex); return; }
     // Swap only after the new set is complete, then free the old one.
     for (const old of Object.values(this._tex)) if (old) gl.deleteTexture(old);
     this._tex = { color: nc.tex, sx: nx.tex, sy: ny.tex };

@@ -65,12 +65,14 @@ export class MoonMode {
     canvas.style.opacity = '1';
   }
 
-  async unmount() {
+  async unmount({ immediate = false } = {}) {
+    this._stopLoop();
+    this.renderer?.abortDownloads();
     if (this._busy) await this._busy.catch(() => {});
     if (!this.active && !this.canvas) return;
     this.active = false;
     if (this.canvas) this.canvas.style.opacity = '0';
-    await new Promise((r) => setTimeout(r, this.fadeMs));
+    if (!immediate && this.fadeMs > 0) await new Promise((r) => setTimeout(r, this.fadeMs));
     await this._teardown();
   }
 

@@ -35,6 +35,7 @@ export class Clip {
     this.avail = 0;        // number of complete frames downloaded
     this.complete = false;
     this.dead = false;
+    this.paused = false;
     this.started = false;
     this.cache = new Map();
     this.pending = new Map();
@@ -53,7 +54,7 @@ export class Clip {
 
   async _run() {
     let retries = 0;
-    while (this.got < this.total && !this.dead) {
+    while (this.got < this.total && !this.dead && !this.paused) {
       this.ctrl = new AbortController();
       try {
         const headers = this.got ? { Range: `bytes=${this.got}-` } : {};
@@ -72,13 +73,25 @@ export class Clip {
         }
         retries = 0;
       } catch (e) {
-        if (this.dead) return;
+        if (this.dead || this.paused) return;
         if (++retries > 6) { this.onError(e); this._doneRes(); return; }
         await sleep(400 * retries);
       }
     }
+    if (this.paused) return;
     this.complete = this.got >= this.total;
     this._doneRes();
+  }
+
+  pause() {
+    this.paused = true;
+    if (this.ctrl) { this.ctrl.abort(); this.ctrl = null; }
+  }
+
+  resume() {
+    if (this.dead || !this.paused) return;
+    this.paused = false;
+    if (this.started && this.got < this.total) this._run();
   }
 
   _append(chunk) {
@@ -158,6 +171,16 @@ export class Deck {
     const [a, b] = (tailFirst && this.tail) ? [this.tail, this.intro] : [this.intro, this.tail];
     a.start();
     if (b) a.done.then(() => { if (!a.dead && a.complete) b.start(); });
+  }
+
+  pause() {
+    this.intro.pause();
+    if (this.tail) this.tail.pause();
+  }
+
+  resume() {
+    this.intro.resume();
+    if (this.tail && this.intro.complete) this.tail.resume();
   }
 
   dispose() {
