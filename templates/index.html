@@ -263,28 +263,6 @@
       letter-spacing: 0.06em;
     }
 
-    /* Slim Interactive Progress Tracker */
-    .progress-track {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      width: 100vw;
-      height: 5px;
-      background: rgba(255, 255, 255, 0.12);
-      z-index: 12;
-      cursor: pointer;
-    }
-
-    .progress-bar {
-      width: 100%;
-      height: 100%;
-      background: linear-gradient(90deg, var(--accent-dark), var(--accent), #dceeff);
-      box-shadow: 0 0 12px var(--accent-glow);
-      transform-origin: left center;
-      transform: scaleX(0);
-      will-change: transform;
-    }
-
     .error-toast {
       position: fixed;
       bottom: max(84px, calc(env(safe-area-inset-bottom, 24px) + 64px));
@@ -358,33 +336,10 @@
       display: inline-flex;
     }
 
-    body.theme-dark .bloom-mini-bar {
-      display: none;
-    }
-
-    .bloom-hud.visible {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-
     .bloom-hud.living {
       border-color: rgba(143, 195, 255, 0.68);
       color: #badeff;
       box-shadow: 0 0 24px rgba(78, 168, 255, 0.35);
-    }
-
-    .bloom-mini-bar {
-      width: 68px;
-      height: 5px;
-      background: rgba(255, 255, 255, 0.15);
-      border-radius: 4px;
-      overflow: hidden;
-    }
-
-    .bloom-mini-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #1f4fbf, #8fc3ff);
     }
 
     /* Small Centered Pause Notice */
@@ -540,8 +495,16 @@
       }
 
       .hand-cam-pip {
-        width: 112px;
-        height: 84px;
+        width: 84px;
+        height: 112px;
+        right: 12px;
+      }
+    }
+
+    @media (orientation: portrait) and (max-width: 1024px) {
+      .hand-cam-pip {
+        width: 84px;
+        height: 112px;
         right: 12px;
       }
     }
@@ -701,9 +664,6 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
     </span>
     <span id="bloomText">BLOOM: 0%</span>
-    <div class="bloom-mini-bar">
-      <div class="bloom-mini-fill" id="bloomMiniFill"></div>
-    </div>
   </div>
 
   <!-- Mini Hand-Tracking Camera PiP -->
@@ -751,58 +711,17 @@
     <button class="ctrl-btn toast-retry" type="button">Retry</button>
   </div>
 
-  <!-- Moon Hand Control Guide Modal -->
-  <div class="guide-backdrop" id="moonGuideModal" role="dialog" aria-modal="true" aria-labelledby="moonGuideTitle">
+  <!-- Hand Control Guide Modal (Moon / Tulip / Rose) -->
+  <div class="guide-backdrop" id="handGuideModal" role="dialog" aria-modal="true" aria-labelledby="handGuideTitle">
     <div class="guide-modal">
       <div class="guide-header">
-        <div class="guide-title" id="moonGuideTitle">Moon Hand Control</div>
-        <div class="guide-sub">Use simple hand gestures in front of your camera</div>
+        <div class="guide-title" id="handGuideTitle">Hand Control</div>
+        <div class="guide-sub" id="handGuideSub">Use simple hand gestures in front of your camera</div>
       </div>
-      <div class="guide-steps">
-        <div class="guide-row">
-          <div class="guide-graphic" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7 11V8a2 2 0 0 1 4 0v2"/><path d="M11 10V7a2 2 0 0 1 4 0v3"/><path d="M15 10V8a2 2 0 0 1 4 0v5a6 6 0 0 1-6 6h-2a5 5 0 0 1-5-5v-3a2 2 0 0 1 4 0"/>
-              <path d="M3 5l-2 2 2 2"/><path d="M21 5l2 2-2 2"/>
-            </svg>
-          </div>
-          <div class="guide-text">
-            <strong>1. Close Fist &amp; Move</strong>
-            <span>Grab &amp; move left/right/up/down to spin 360°</span>
-          </div>
-        </div>
-        <div class="guide-row">
-          <div class="guide-graphic" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
-            </svg>
-          </div>
-          <div class="guide-text">
-            <strong>2. Open Hand to Release</strong>
-            <span>Moon glides smoothly while you re-center your hand</span>
-          </div>
-        </div>
-        <div class="guide-row">
-          <div class="guide-graphic" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="8" cy="9" r="2.2"/><circle cx="16" cy="9" r="2.2"/>
-              <path d="M10.5 9h3"/><path d="M5 17l4-4"/><path d="M19 17l-4-4"/>
-            </svg>
-          </div>
-          <div class="guide-text">
-            <strong>3. Pinch Fingers</strong>
-            <span>Move thumb &amp; index apart or together to zoom 1.0x–2.4x</span>
-          </div>
-        </div>
-      </div>
-      <button class="guide-proceed" id="moonGuideProceed" type="button">Proceed</button>
-      <div class="guide-credit" style="margin-top:10px;font-size:11px;opacity:.6;text-align:center;">Moon data: NASA/GSFC SVS, LROC/LOLA · Stars: ESA Hipparcos</div>
+      <div class="guide-steps" id="handGuideSteps"></div>
+      <button class="guide-proceed" id="handGuideProceed" type="button">Proceed</button>
+      <div class="guide-credit" id="handGuideCredit" style="margin-top:10px;font-size:11px;opacity:.6;text-align:center;">Moon data: NASA/GSFC SVS, LROC/LOLA · Stars: ESA Hipparcos</div>
     </div>
-  </div>
-
-  <!-- Interactive Progress Bar Line at Bottom -->
-  <div class="progress-track" id="progressTrack">
-    <div class="progress-bar" id="progressBar"></div>
   </div>
 
   <script id="appConfig" type="application/json">{{ app_config | tojson }}</script>

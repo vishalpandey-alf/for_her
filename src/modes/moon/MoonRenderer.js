@@ -64,7 +64,11 @@ export function pickTier(gl, search = '') {
 export class MoonRenderer {
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
-    this.p = { ...DEFAULTS, ...opts };
+    const nav = typeof navigator !== 'undefined' ? navigator : {};
+    const isMobile = /Android|iPhone|iPad|iPod|Mobi/i.test(nav.userAgent || '') ||
+      ((nav.maxTouchPoints || 0) > 1 && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    const defaultMaxPx = isMobile ? 1.8e6 : DEFAULTS.maxPixels;
+    this.p = { ...DEFAULTS, maxPixels: defaultMaxPx, ...opts };
     this.gl = null;
     this.ready = false;
     this.lost = false;

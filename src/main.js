@@ -36,12 +36,13 @@ const canvas = $('tulipWebgl'), viewport = $('viewport'), moonContainer = $('moo
 const restartBtn = $('restartBtn'), speedBtn = $('speedBtn'), speedLabel = $('speedLabel');
 const handCamBtn = $('handCamBtn'), handCamLabel = $('handCamLabel');
 const soundBtn = $('soundBtn'), soundLabel = $('soundLabel'), bgAudio = $('bgAudio');
-const moonGuideModal = $('moonGuideModal'), moonGuideProceed = $('moonGuideProceed');
+const handGuideModal = $('handGuideModal'), handGuideTitle = $('handGuideTitle'), handGuideSub = $('handGuideSub');
+const handGuideSteps = $('handGuideSteps'), handGuideProceed = $('handGuideProceed'), handGuideCredit = $('handGuideCredit');
 const sceneSwitcher = $('sceneSwitcher'), sceneIndicator = $('sceneIndicator');
 const sceneBtns = sceneSwitcher ? [...sceneSwitcher.querySelectorAll('.scene-btn')] : [];
 const toast = new Toast($('errorToast'));
-const progressBar = $('progressBar'), progressTrack = $('progressTrack'), controlsPill = $('controlsPill');
-const bloomHud = $('bloomHud'), bloomText = $('bloomText'), bloomMiniFill = $('bloomMiniFill');
+const controlsPill = $('controlsPill');
+const bloomHud = $('bloomHud'), bloomText = $('bloomText');
 const gestureHint = $('gestureHint');
 const handCamPip = $('handCamPip'), webcamVideo = $('webcamVideo'), handCanvas = $('handCanvas');
 const handCtx = handCanvas.getContext('2d'), handStatus = $('handStatus');
@@ -199,7 +200,7 @@ addEventListener('resize', () => { if (gfx) gfx.resize(); needsRender = true; sc
 addEventListener('orientationchange', () => setTimeout(() => { if (gfx) gfx.resize(); needsRender = true; scheduleAspectCheck(); updateSceneIndicator(S.mode); }, 150));
 
 // ---------------------------------------------------------------- audio
-const audio = { src: '', mutedByUser: false };
+const audio = { src: '', mutedByUser: false, cache: {} };
 function updateSoundBtn() {
   if (!soundBtn || !bgAudio) return;
   const playing = !audio.mutedByUser && !bgAudio.paused;
@@ -219,16 +220,29 @@ function setAudioSource(url) {
   if (audio.src !== url) { audio.src = url; bgAudio.src = url; bgAudio.loop = true; bgAudio.currentTime = 0; bgAudio.load(); }
   tryPlayAudio();
 }
-async function loadAudioFor(mode) {
-  try { const m = await fetchManifest(mode); if (m.audio) setAudioSource(m.audio); } catch (e) { console.warn('Audio manifest failed:', e); }
+function loadAudioFor(mode) {
+  if (audio.cache[mode]) { setAudioSource(audio.cache[mode]); return Promise.resolve(); }
+  return fetchManifest(mode).then((m) => {
+    if (m && m.audio) { audio.cache[mode] = m.audio; if (S.mode === mode || switchingTarget === mode) setAudioSource(m.audio); }
+  }).catch((e) => console.warn('Audio manifest failed:', e));
+}
+function prefetchAudioManifests() {
+  ['tulip', 'rose', 'moon'].forEach((m) => {
+    if (isModeEnabled(m) && !audio.cache[m]) {
+      fetchManifest(m).then((res) => { if (res && res.audio) audio.cache[m] = res.audio; }).catch(() => { });
+    }
+  });
 }
 if (bgAudio) {
   bgAudio.loop = true; bgAudio.volume = 0.85;
+  bgAudio.addEventListener('canplay', () => {
+    if (!audio.mutedByUser && audio.src && bgAudio.paused && !document.hidden) tryPlayAudio();
+  });
   const unlock = (e) => {
     if (soundBtn && e.target && (e.target === soundBtn || soundBtn.contains(e.target))) return;
     if (!audio.mutedByUser && audio.src && bgAudio.paused && !document.hidden) tryPlayAudio();
   };
-  ['pointerdown', 'touchstart', 'keydown'].forEach((n) => addEventListener(n, unlock, { capture: true, passive: true }));
+  ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'].forEach((n) => addEventListener(n, unlock, { capture: true, passive: true }));
 }
 soundBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -273,7 +287,6 @@ function applyModeUI(mode) {
   document.title = cfg.title;
   modeCfg = cfg; bloomStart = cfg.bloomStartSec; bloomEnd = cfg.bloomEndSec;
   document.body.classList.toggle('theme-dark', isRealtime(mode));
-  if (progressTrack) progressTrack.style.display = 'block';
   sceneBtns.forEach((b) => {
     const m = b.dataset.mode;
     const active = m === mode;
@@ -337,21 +350,15 @@ function restartAnimation() {
   triggerControlsActive();
 }
 
-let lastProg = -1;
-function setProgress(p) {
-  p = clamp(p, 0, 1);
-  if (Math.abs(p - lastProg) < 0.0004 && p !== 0 && p !== 1) return;
-  lastProg = p; progressBar.style.transform = `scaleX(${p})`;
-}
+function setProgress() {}
 
 let hudPct = -1, hudLabel = '', hudUnit = '%', hudTimeout = 0;
-function showBloomHud(pct, label = 'BLOOM', persist = false, unit = '%', fillPct = null) {
+function showBloomHud(pct, label = 'BLOOM', persist = false, unit = '%') {
   const maxVal = unit === '°' ? 360 : 100;
   const c = Math.round(clamp(pct, 0, maxVal));
   if (c !== hudPct || label !== hudLabel || unit !== hudUnit) {
     hudPct = c; hudLabel = label; hudUnit = unit;
     bloomText.textContent = `${label}: ${c}${unit}`;
-    bloomMiniFill.style.width = `${clamp(fillPct !== null ? fillPct : c, 0, 100)}%`;
   }
   if (!bloomHud.classList.contains('visible')) bloomHud.classList.add('visible');
   if (!hand.active && !persist) {
@@ -387,13 +394,6 @@ function setSpeed(i, spd) {
 }
 speedBtn.addEventListener('click', (e) => { e.stopPropagation(); const i = (speedIdx + 1) % speedSteps.length; setSpeed(i, speedSteps[i]); triggerControlsActive(); });
 restartBtn.addEventListener('click', (e) => { e.stopPropagation(); restartAnimation(); });
-progressTrack.addEventListener('click', (e) => {
-  const r = progressTrack.getBoundingClientRect();
-  const p = clamp((e.clientX - r.left) / r.width, 0, 1);
-  if (isRealtime() && moonMode) { moonMode.setProgress(p); setProgress(p); showMoonHud(); return; }
-  if (!S.deck) return;
-  seekTo(p * S.deck.dur);
-});
 
 // controls fade
 let idleTimer = 0;
@@ -473,7 +473,7 @@ async function switchToMoon(seq) {
   S.mode = 'moon'; S.phase = 'REALTIME';
   applyModeUI('moon');
   setProgress(moonMode.getProgress());
-  if (hand.active) showMoonGuide();
+  if (hand.active) showHandGuide('moon');
 }
 async function switchFromMoon(target, seq) {
   S.phase = 'SWITCHING';
@@ -493,8 +493,8 @@ async function switchFromMoon(target, seq) {
   // Stop Moon's RAF loop & downloads immediately and start flower download in parallel.
   const leavingMoon = moonMode;
   moonMode = null;
-  const unmountP = leavingMoon ? leavingMoon.unmount({ immediate: false }) : Promise.resolve();
-  hideMoonGuide();
+  const unmountP = leavingMoon ? leavingMoon.unmount({ immediate: true }) : Promise.resolve();
+  hideHandGuide();
   deck.start();
   const t0 = performance.now();
   while (seq === switchSeq && deck.intro.avail < 1 && !deck.intro.complete && performance.now() - t0 < 15000) {
@@ -533,7 +533,7 @@ async function switchFromMoon(target, seq) {
   resetAdapt();
   applyModeUI(target);
   loadAudioFor(target);
-  if (hand.active) { targetBloomNorm = 0; bloomSpring.val = 0; bloomSpring.vel = 0; }
+  if (hand.active) { targetBloomNorm = 0; bloomSpring.val = 0; bloomSpring.vel = 0; showHandGuide(target); }
   setProgress(0); needsRender = true;
 }
 function switchMode(target) {
@@ -544,6 +544,7 @@ function switchMode(target) {
   const seq = ++switchSeq;
   switchingTarget = target;
   applyModeUI(target);
+  loadAudioFor(target);
   if (isRealtime(target)) { switchToMoon(seq); return; }
   if (isRealtime(S.mode) || moonMode) { switchFromMoon(target, seq); return; }
   let deck;
@@ -578,8 +579,10 @@ function finishSwitch(ok) {
   resetAdapt();
   applyModeUI(S.mode);
   loadAudioFor(S.mode);
+  prefetchAudioManifests();
+  scheduleHandPrewarm();
   if (bgAudio && audio.src) bgAudio.currentTime = 0;
-  if (hand.active) { targetBloomNorm = 0; bloomSpring.val = 0; bloomSpring.vel = 0; }
+  if (hand.active) { targetBloomNorm = 0; bloomSpring.val = 0; bloomSpring.vel = 0; showHandGuide(S.mode); }
   setProgress(0); needsRender = true;
 }
 sceneBtns.forEach((btn) => {
@@ -782,8 +785,8 @@ function tick(now) {
     lastCheck = now;
     checkAdaptiveQuality(now);
     tryCommitAspect();
-    // background prefetch of the other mode once our own downloads are done
-    if (S.phase === 'LOOP' && S.deck.tail && S.deck.tail.complete && !S.prefetch) {
+    // background prefetch of the other mode once our own intro is downloaded
+    if ((S.phase === 'LOOP' || S.phase === 'INTRO') && S.deck.intro.complete && !S.prefetch) {
       const c = navigator.connection; if (!(c && c.saveData)) prefetchOther();
     }
   }
@@ -980,6 +983,8 @@ function initHandWorker(timeoutMs = 12000) {
       if (msg.type === 'result') {
         hand.busy = false;
         hand.infMs = hand.infMs * 0.85 + (msg.infMs || 0) * 0.15;
+        if (hand.infMs > 24) hand.stride = 2;
+        else if (hand.infMs < 14) hand.stride = 1;
         processLandmarks(msg.landmarks, msg.confidence, webcamVideo);
       }
     };
@@ -1029,16 +1034,130 @@ const CURL_ON = 1.22, CURL_OFF = 1.38; // scale-invariant finger curl hysteresis
 const fMoonX = new OneEuroFilter(2.2, 0.35, 1.0);
 const fMoonY = new OneEuroFilter(2.2, 0.35, 1.0);
 // Moon Hand Cam state: relative-anchor clutch-and-drag + 360 joystick spin + zoom cooldown on release.
-const moonHand = { has: false, grab: false, x: 0.5, y: 0.5, anchorX: 0.5, anchorY: 0.5, zoom: 0, zoomAnchor: null, zoomBase: 0, edge: false, edgeX: 0, edgeY: 0, releaseAt: 0 };
+const moonHand = { has: false, grab: false, x: 0.5, y: 0.5, anchorX: 0.5, anchorY: 0.5, zoom: 0, zoomAnchor: null, zoomBase: 0, edge: false, edgeX: 0, edgeY: 0, releaseAt: 0, releaseFrames: 0 };
 
-function showMoonGuide() {
-  if (moonGuideModal) moonGuideModal.classList.add('open');
+const HAND_GUIDES = {
+  moon: {
+    title: 'Moon Hand Control',
+    sub: 'Use simple hand gestures in front of your camera',
+    credit: 'Moon data: NASA/GSFC SVS, LROC/LOLA · Stars: ESA Hipparcos',
+    steps: [
+      {
+        title: '1. Close Fist & Move',
+        desc: 'Grab & move left/right/up/down to spin 360°',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V8a2 2 0 0 1 4 0v2"/><path d="M11 10V7a2 2 0 0 1 4 0v3"/><path d="M15 10V8a2 2 0 0 1 4 0v5a6 6 0 0 1-6 6h-2a5 5 0 0 1-5-5v-3a2 2 0 0 1 4 0"/><path d="M3 5l-2 2 2 2"/><path d="M21 5l2 2-2 2"/></svg>',
+      },
+      {
+        title: '2. Open Hand to Release',
+        desc: 'Moon glides smoothly while you re-center your hand',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+      },
+      {
+        title: '3. Pinch Fingers',
+        desc: 'Move thumb & index apart or together to zoom 1.0x–2.4x',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="9" r="2.2"/><circle cx="16" cy="9" r="2.2"/><path d="M10.5 9h3"/><path d="M5 17l4-4"/><path d="M19 17l-4-4"/></svg>',
+      },
+    ],
+  },
+  tulip: {
+    title: 'Tulip Hand Control',
+    sub: 'Control the tulip bloom effortlessly with your hand',
+    credit: '',
+    steps: [
+      {
+        title: '1. Pinch or Close Fist',
+        desc: 'Bring thumb & index together (or close fist) to close the petals',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.2"/><circle cx="14" cy="10" r="2.2"/><path d="M8 18l3-4"/><path d="M16 18l-3-4"/></svg>',
+      },
+      {
+        title: '2. Open Hand Wide',
+        desc: 'Spread your fingers open to bloom the tulip completely',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+      },
+      {
+        title: '3. Keep Hand Centered',
+        desc: 'Hold your hand clearly inside the camera preview for smooth response',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3"/></svg>',
+      },
+    ],
+  },
+  rose: {
+    title: 'Rose Hand Control',
+    sub: 'Control the rose bloom effortlessly with your hand',
+    credit: '',
+    steps: [
+      {
+        title: '1. Pinch or Close Fist',
+        desc: 'Bring thumb & index together (or close fist) to close the rose',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.2"/><circle cx="14" cy="10" r="2.2"/><path d="M8 18l3-4"/><path d="M16 18l-3-4"/></svg>',
+      },
+      {
+        title: '2. Open Hand Wide',
+        desc: 'Spread your fingers open to bloom the rose completely',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>',
+      },
+      {
+        title: '3. Keep Hand Centered',
+        desc: 'Hold your hand clearly inside the camera preview for smooth response',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3"/></svg>',
+      },
+    ],
+  },
+};
+
+function showHandGuide(mode = S.mode) {
+  if (!handGuideModal) return;
+  const g = HAND_GUIDES[mode] || HAND_GUIDES.tulip;
+  if (handGuideTitle) handGuideTitle.textContent = g.title;
+  if (handGuideSub) handGuideSub.textContent = g.sub;
+  if (handGuideSteps) {
+    handGuideSteps.innerHTML = g.steps.map((s) => (
+      `<div class="guide-row"><div class="guide-graphic" aria-hidden="true">${s.icon}</div>` +
+      `<div class="guide-text"><strong>${s.title}</strong><span>${s.desc}</span></div></div>`
+    )).join('');
+  }
+  if (handGuideCredit) {
+    handGuideCredit.textContent = g.credit;
+    handGuideCredit.style.display = g.credit ? '' : 'none';
+  }
+  handGuideModal.classList.add('open');
 }
-function hideMoonGuide() {
-  if (moonGuideModal) moonGuideModal.classList.remove('open');
+function hideHandGuide() {
+  if (handGuideModal) handGuideModal.classList.remove('open');
 }
-if (moonGuideProceed) {
-  moonGuideProceed.addEventListener('click', (e) => { e.stopPropagation(); hideMoonGuide(); });
+if (handGuideProceed) {
+  handGuideProceed.addEventListener('click', (e) => { e.stopPropagation(); hideHandGuide(); });
+}
+if (handGuideModal) {
+  handGuideModal.addEventListener('click', (e) => { if (e.target === handGuideModal) hideHandGuide(); });
+}
+
+let handPrewarmStarted = false;
+function scheduleHandPrewarm() {
+  if (handPrewarmStarted || hand.workerReady) return;
+  const c = navigator.connection;
+  if (c && c.saveData) return;
+  handPrewarmStarted = true;
+  const run = () => { if (!hand.workerReady) initHandWorker(15000).catch(() => { }); };
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 });
+  else setTimeout(run, 1200);
+}
+
+async function initHandBackend() {
+  try {
+    await initHandWorker();
+    return true;
+  } catch (wErr) {
+    console.warn('Hand worker unavailable, falling back to legacy hands.js:', wErr);
+    await loadScriptWithFallback('/static/vendor/mediapipe/hands/hands.js', '/static/vendor/mediapipe/hands/hands.js');
+    if (!hand.mp) {
+      hand.mp = new window.Hands({ locateFile: (f) => `/static/vendor/mediapipe/hands/${f}` });
+      hand.mp.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.58, minTrackingConfidence: 0.58 });
+      hand.mp.onResults(onHandResults);
+      await hand.mp.initialize();
+    }
+    return false;
+  }
 }
 
 async function startHandTracking() {
@@ -1049,23 +1168,14 @@ async function startHandTracking() {
   if (handCamLabel) handCamLabel.textContent = 'Hand Control...';
   handCamBtn.disabled = true;
   try {
-    let usedWorker = false;
-    try {
-      await initHandWorker();
-      usedWorker = true;
-    } catch (wErr) {
-      console.warn('Hand worker unavailable, falling back to legacy hands.js:', wErr);
-      await loadScriptWithFallback('/static/vendor/mediapipe/hands/hands.js', '/static/vendor/mediapipe/hands/hands.js');
-      if (!hand.mp) {
-        hand.mp = new window.Hands({ locateFile: (f) => `/static/vendor/mediapipe/hands/${f}` });
-        hand.mp.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.58, minTrackingConfidence: 0.58 });
-        hand.mp.onResults(onHandResults);
-        await hand.mp.initialize();
-      }
-    }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, audio: false
+    const isPortrait = innerHeight > innerWidth;
+    handCanvas.width = isPortrait ? 120 : 160;
+    handCanvas.height = isPortrait ? 160 : 120;
+    const camPromise = navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: isPortrait ? 240 : 320 }, height: { ideal: isPortrait ? 320 : 240 }, frameRate: { ideal: 30 } },
+      audio: false,
     });
+    const [usedWorker, stream] = await Promise.all([initHandBackend(), camPromise]);
     webcamVideo.srcObject = stream;
     await webcamVideo.play();
 
@@ -1077,16 +1187,17 @@ async function startHandTracking() {
     fBloom.reset();
     fPalmX.reset();
     fMoonX.reset(); fMoonY.reset();
-    moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null;
+    moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null; moonHand.releaseFrames = 0;
     if (isRealtime() && moonMode) {
       // Clutch-and-drag starts released; closing fist grabs the Moon.
-      showMoonGuide();
+      showHandGuide('moon');
     } else {
       const startSec = introT();
       const norm = bloomNormFor(startSec);
       bloomSpring.val = norm; bloomSpring.vel = 0; targetBloomNorm = norm;
       hand.val = norm; hand.lastFiltered = norm;
       scrubTo(startSec, HAND_MAX_SPEED);
+      showHandGuide(S.mode);
     }
     pumpHand();
 
@@ -1106,7 +1217,8 @@ async function startHandTracking() {
 }
 function stopHandTracking() {
   hand.active = false;
-  moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null;
+  hideHandGuide();
+  moonHand.has = false; moonHand.grab = false; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0; moonHand.zoomAnchor = null; moonHand.releaseFrames = 0;
   if (isRealtime() && moonMode) moonMode.handEnd();
   if (webcamVideo.srcObject) { webcamVideo.srcObject.getTracks().forEach((t) => t.stop()); webcamVideo.srcObject = null; }
   handCamBtn.classList.remove('active');
@@ -1135,9 +1247,17 @@ function processLandmarks(lm, confidence, pipSource) {
 
   const drawPip = now - hand.lastPipAt >= 66;
   const cw = handCanvas.width, ch = handCanvas.height;
+  const sw = (pipSource && (pipSource.videoWidth || pipSource.width)) || cw;
+  const sh = (pipSource && (pipSource.videoHeight || pipSource.height)) || ch;
+  const srcAspect = sw / Math.max(1, sh), dstAspect = cw / Math.max(1, ch);
+  let sx = 0, sy = 0, cropW = sw, cropH = sh;
+  if (srcAspect > dstAspect) { cropW = sh * dstAspect; sx = (sw - cropW) * 0.5; }
+  else if (srcAspect < dstAspect) { cropH = sw / dstAspect; sy = (sh - cropH) * 0.5; }
+  const mapX = (nx) => ((nx * sw - sx) / cropW) * cw;
+  const mapY = (ny) => ((ny * sh - sy) / cropH) * ch;
   if (drawPip) {
     hand.lastPipAt = now;
-    if (pipSource) handCtx.drawImage(pipSource, 0, 0, cw, ch);
+    if (pipSource) handCtx.drawImage(pipSource, sx, sy, cropW, cropH, 0, 0, cw, ch);
   }
 
   if (lm && confidence >= 0.55) {
@@ -1192,21 +1312,28 @@ function processLandmarks(lm, confidence, pipSource) {
         moonHand.zoom = clamp((moonMode.getZoom() - 1.0) / 1.4, 0, 1);
         moonHand.zoomAnchor = null; moonHand.zoomBase = moonHand.zoom;
         moonHand.grab = wantGrab; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
-        moonHand.releaseAt = 0;
+        moonHand.releaseAt = 0; moonHand.releaseFrames = 0;
         if (wantGrab) moonMode.handBegin();
       } else if (wantGrab !== moonHand.grab) {
-        moonHand.grab = wantGrab; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
-        moonHand.zoomAnchor = null;
-        if (wantGrab) {
-          fMoonX.reset(); fMoonY.reset();
-          const sx = fMoonX.filter(rawX, now * 0.001), sy = fMoonY.filter(rawY, now * 0.001);
-          moonHand.x = sx; moonHand.y = sy;
-          moonHand.anchorX = sx; moonHand.anchorY = sy;
-          moonMode.handBegin();
+        if (!wantGrab && ++moonHand.releaseFrames < 2) {
+          // Ignore single-frame curl flicker so 360 spin doesn't drop mid-gesture.
         } else {
-          moonHand.releaseAt = now;
-          moonMode.handEnd(); // release -> Moon coasts on 2D trackball inertia
+          moonHand.releaseFrames = 0;
+          moonHand.grab = wantGrab; moonHand.edge = false; moonHand.edgeX = 0; moonHand.edgeY = 0;
+          moonHand.zoomAnchor = null;
+          if (wantGrab) {
+            fMoonX.reset(); fMoonY.reset();
+            const sx = fMoonX.filter(rawX, now * 0.001), sy = fMoonY.filter(rawY, now * 0.001);
+            moonHand.x = sx; moonHand.y = sy;
+            moonHand.anchorX = sx; moonHand.anchorY = sy;
+            moonMode.handBegin();
+          } else {
+            moonHand.releaseAt = now;
+            moonMode.handEnd(); // release -> Moon coasts on 2D trackball inertia
+          }
         }
+      } else {
+        moonHand.releaseFrames = 0;
       }
 
       if (moonHand.grab) {
@@ -1276,10 +1403,10 @@ function processLandmarks(lm, confidence, pipSource) {
       }
       handCtx.strokeStyle = (moonActive && moonHand.grab) ? 'rgba(120,220,255,0.95)' : 'rgba(248,165,194,0.92)';
       handCtx.lineWidth = 2.5;
-      handCtx.beginPath(); handCtx.moveTo(lm[4].x * cw, lm[4].y * ch); handCtx.lineTo(lm[8].x * cw, lm[8].y * ch); handCtx.stroke();
+      handCtx.beginPath(); handCtx.moveTo(mapX(lm[4].x), mapY(lm[4].y)); handCtx.lineTo(mapX(lm[8].x), mapY(lm[8].y)); handCtx.stroke();
       [lm[4], lm[8], lm[12], lm[16], lm[20]].forEach((pt, i) => {
         handCtx.fillStyle = (moonActive && moonHand.grab) ? '#78dcff' : (i < 2 ? '#ffd6a5' : '#f8a5c2');
-        handCtx.beginPath(); handCtx.arc(pt.x * cw, pt.y * ch, i < 2 ? 4.5 : 3, 0, 2 * Math.PI); handCtx.fill();
+        handCtx.beginPath(); handCtx.arc(mapX(pt.x), mapY(pt.y), i < 2 ? 4.5 : 3, 0, 2 * Math.PI); handCtx.fill();
       });
     }
     if (moonActive) {
@@ -1313,6 +1440,8 @@ async function init() {
   if (!S.moonAvailable && S.mode === 'moon') S.mode = 'tulip';
   applyModeUI(S.mode);
   loadAudioFor(S.mode);
+  prefetchAudioManifests();
+  scheduleHandPrewarm();
 
   if (isRealtime(S.mode)) {
     moonContainer.style.display = 'block';

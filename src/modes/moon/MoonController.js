@@ -64,7 +64,7 @@ export class MoonController {
     this.yawVel = 0; this.pitchVel = 0;   // rad/s, inertia after a drag
     this.dragging = false;
     this.idle = IDLE_RESUME_S + RESUME_EASE_S; // start fully resumed
-    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0 };
+    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0, curEdgeX: 0, curEdgeY: 0 };
     this.libration = 0;                  // reserved: 0 = off (optional feature, behind a constant)
   }
 
@@ -99,7 +99,7 @@ export class MoonController {
     this.yaw = 0; this.pitch = 0; this.quat = [0, 0, 0, 1];
     this.zoom = 1; this.zoomTarget = 1;
     this.yawVel = 0; this.pitchVel = 0; this.dragging = false;
-    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0 };
+    this.hand = { active: false, anchorX: 0, anchorY: 0.5, anchorYaw: 0, anchorPitch: 0, target: 0, targetPitch: 0, vel: 0, pitchVel: 0, has: false, lastRoll: 0, rollAccum: 0, lastY: 0, lastP: 0, edgeX: 0, edgeY: 0, curEdgeX: 0, curEdgeY: 0 };
     this.idle = IDLE_RESUME_S + RESUME_EASE_S;
   }
 
@@ -126,7 +126,7 @@ export class MoonController {
 
   // ------------------------------------------------------------ Hand Cam --
   /** Call when a hand is first tracked. */
-  handBegin() { this.hand.active = true; this.hand.has = false; this.yawVel = 0; this.pitchVel = 0; this._touch(); }
+  handBegin() { this.hand.active = true; this.hand.has = false; this.hand.curEdgeX = 0; this.hand.curEdgeY = 0; this.yawVel = 0; this.pitchVel = 0; this._touch(); }
   /**
    * x: palm centre X in [0,1], ALREADY smoothed by main.js's OneEuro filter (do not re-filter here).
    * zoom01: optional pinch distance in [0,1] mapped to the zoom range.
@@ -161,9 +161,10 @@ export class MoonController {
   }
   handEnd() {
     this.hand.active = false; this.hand.has = false;
-    this.yawVel = this.hand.vel + this.hand.edgeX * EDGE_SPIN_SPEED;
-    this.pitchVel = this.hand.pitchVel + this.hand.edgeY * EDGE_SPIN_SPEED;
+    this.yawVel = this.hand.vel + this.hand.curEdgeX * EDGE_SPIN_SPEED;
+    this.pitchVel = this.hand.pitchVel + this.hand.curEdgeY * EDGE_SPIN_SPEED;
     this.hand.edgeX = 0; this.hand.edgeY = 0;
+    this.hand.curEdgeX = 0; this.hand.curEdgeY = 0;
     this._touch();
   }
 
@@ -172,22 +173,29 @@ export class MoonController {
     const dt = clamp(dtRaw, 0, 0.1); // a stalled tab must not fling the Moon
     const h = this.hand;
     if (h.active && h.has) {
-      // Damped spring toward the hand target + smooth edge auto-spin for endless 360 in all directions.
-      const a = HAND_SPRING_K * (h.target - this.yaw) - HAND_SPRING_C * h.vel;
-      h.vel = clamp(h.vel + a * dt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
-      const dyPos = h.vel * dt;
-      const dyEdge = h.edgeX * EDGE_SPIN_SPEED * dt;
-      h.anchorYaw += dyEdge; h.target += dyEdge;
-      this.yaw += dyPos + dyEdge;
+      // Sub-step spring integration (<= 1/60s) so low-FPS mobile frames never destabilize the spring.
+      const steps = Math.max(1, Math.ceil(dt * 60));
+      const sdt = dt / steps;
+      const edgeBlend = 1 - Math.exp(-16 * sdt);
+      for (let i = 0; i < steps; i++) {
+        h.curEdgeX += (h.edgeX - h.curEdgeX) * edgeBlend;
+        h.curEdgeY += (h.edgeY - h.curEdgeY) * edgeBlend;
+        const a = HAND_SPRING_K * (h.target - this.yaw) - HAND_SPRING_C * h.vel;
+        h.vel = clamp(h.vel + a * sdt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
+        const dyPos = h.vel * sdt;
+        const dyEdge = h.curEdgeX * EDGE_SPIN_SPEED * sdt;
+        h.anchorYaw += dyEdge; h.target += dyEdge;
+        this.yaw += dyPos + dyEdge;
 
-      const ap = HAND_SPRING_K * (h.targetPitch - this.pitch) - HAND_SPRING_C * h.pitchVel;
-      h.pitchVel = clamp(h.pitchVel + ap * dt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
-      const dpPos = h.pitchVel * dt;
-      const dpEdge = h.edgeY * EDGE_SPIN_SPEED * dt;
-      h.anchorPitch += dpEdge; h.targetPitch += dpEdge;
-      this.pitch += dpPos + dpEdge;
+        const ap = HAND_SPRING_K * (h.targetPitch - this.pitch) - HAND_SPRING_C * h.pitchVel;
+        h.pitchVel = clamp(h.pitchVel + ap * sdt, -HAND_MAX_YAW_SPEED, HAND_MAX_YAW_SPEED);
+        const dpPos = h.pitchVel * sdt;
+        const dpEdge = h.curEdgeY * EDGE_SPIN_SPEED * sdt;
+        h.anchorPitch += dpEdge; h.targetPitch += dpEdge;
+        this.pitch += dpPos + dpEdge;
 
-      this.quat = quatMulAxisDelta(this.quat, dyPos + dyEdge, dpPos + dpEdge);
+        this.quat = quatMulAxisDelta(this.quat, dyPos + dyEdge, dpPos + dpEdge);
+      }
       this.idle = 0;
     } else if (!this.dragging) {
       // inertia from the last drag or hand release (unrestricted 360 in all directions)
